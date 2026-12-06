@@ -6,14 +6,17 @@ import { AuditLog } from '@/components/AuditLog';
 import { ControlPanel, type Notify } from '@/components/ControlPanel';
 import { Intersection, Legend } from '@/components/Intersection';
 import { JunctionBar } from '@/components/JunctionBar';
-import { StatusPanel } from '@/components/StatusPanel';
+import { StatusHero, TechDetails } from '@/components/StatusPanel';
 import { useJunctionStream } from '@/hooks/useJunctionStream';
+import s from './Console.module.css';
 
 interface Toast {
   id: number;
   kind: 'ok' | 'warn' | 'error';
   text: string;
 }
+
+const TOAST_ICON = { ok: '✅', warn: '⚠️', error: '⛔' } as const;
 
 /** The whole operator console. Client-only: it holds live state, SSE and localStorage. */
 export default function Console() {
@@ -28,7 +31,7 @@ export default function Console() {
 
   const notify: Notify = useCallback((kind, text) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-4), { id, kind, text }]);
+    setToasts((t) => [...t.slice(-3), { id, kind, text }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 8000 : 4500);
   }, []);
 
@@ -57,7 +60,7 @@ export default function Console() {
 
   useEffect(() => {
     refreshList();
-    const t = setInterval(refreshList, 5000); // keeps tab mode-dots fresh and detects backend recovery
+    const t = setInterval(refreshList, 5000); // keeps tab status dots fresh and detects backend recovery
     return () => clearInterval(t);
   }, [refreshList]);
 
@@ -69,29 +72,39 @@ export default function Console() {
   }, [operatorId, prefsLoaded]);
 
   const offline = backendDown || link === 'offline';
+  const linkChip = offline
+    ? { cls: 'chip chip-danger', text: 'Offline' }
+    : link === 'live'
+      ? { cls: `chip chip-good ${s.live}`, text: 'Live' }
+      : { cls: 'chip chip-warn', text: 'Connecting…' };
 
   return (
-    <div className="app">
-      <header className="top">
-        <div>
-          <h1>Bay Interlock · Operator Console</h1>
-          <p className="muted small">Factory floor traffic control. Operators send intents; the engine owns the signals.</p>
+    <div className={s.app}>
+      <header className={s.header}>
+        <div className={s.brand}>
+          <div className={s.logo} aria-hidden>
+            🚦
+          </div>
+          <div>
+            <h1>Factory Traffic Control</h1>
+            <p>See and control the traffic lights on the factory floor.</p>
+          </div>
         </div>
-        <div className="header-right">
-          <span className={`pill ${offline ? 'bad' : link === 'live' ? 'ok' : 'warn'}`}>{offline ? 'backend offline' : link === 'live' ? 'live' : 'connecting'}</span>
-          <label className="operator">
-            Operator ID
-            <input value={operatorId} onChange={(e) => setOperatorId(e.target.value.replace(/[^A-Za-z0-9_.:-]/g, ''))} />
+        <div className={s.headerRight}>
+          <span className={linkChip.cls} title="Connection to the control server">
+            <span className="dot" /> {linkChip.text}
+          </span>
+          <label className={s.operator}>
+            Your name
+            <input
+              value={operatorId}
+              onChange={(e) => setOperatorId(e.target.value.replace(/[^A-Za-z0-9_.:-]/g, ''))}
+              aria-label="Your operator name"
+              placeholder="operator-1"
+            />
           </label>
         </div>
       </header>
-
-      {offline && (
-        <div className="banner" role="alert">
-          Cannot reach the interlock backend. The view below is the last known state and may be stale; commands are disabled until the connection
-          returns. Retrying automatically.
-        </div>
-      )}
 
       <JunctionBar
         junctions={junctions}
@@ -104,37 +117,61 @@ export default function Console() {
         notify={notify}
       />
 
-      {initialLoad ? (
-        <div className="panel skeleton">Loading junctions…</div>
-      ) : !selected ? (
-        <div className="panel skeleton">{backendDown ? 'Waiting for the backend…' : 'No junctions yet. Create one above.'}</div>
-      ) : !view ? (
-        <div className="panel skeleton">Connecting to {selected}…</div>
-      ) : (
-        <>
-          <main className="grid">
-            <section className="panel view">
-              <h2>
-                {view.name} <span className="muted small">({view.junctionId})</span>
-              </h2>
-              <Intersection view={view} />
-              <Legend />
-            </section>
-            <div className="side">
-              <StatusPanel view={view} />
-              <fieldset className="plain" disabled={offline}>
-                <ControlPanel key={view.junctionId} view={view} operatorId={operatorId || 'operator-1'} notify={notify} />
-              </fieldset>
+      <div className={s.stack}>
+        {offline && (
+          <div className={s.banner} role="alert">
+            <span aria-hidden>📡</span>
+            <div>
+              <strong>Can’t reach the control server</strong>
+              What you see may be out of date and buttons are paused. We’ll reconnect automatically.
             </div>
-          </main>
-          <AuditLog junctionId={view.junctionId} version={view.version} />
-        </>
-      )}
+          </div>
+        )}
 
-      <div className="toasts" aria-live="polite">
+        {initialLoad ? (
+          <div className={`card ${s.placeholder}`}>
+            <span className={s.big}>🚦</span>Loading junctions…
+          </div>
+        ) : !selected ? (
+          <div className={`card ${s.placeholder}`}>
+            <span className={s.big}>{backendDown ? '📡' : '➕'}</span>
+            {backendDown ? 'Waiting for the control server…' : 'No junctions yet. Use “+ Add junction” above to create one.'}
+          </div>
+        ) : !view ? (
+          <div className={`card ${s.placeholder}`}>
+            <span className={s.big}>🔌</span>Connecting to {selected}…
+          </div>
+        ) : (
+          <>
+            <StatusHero view={view} />
+            <main className={s.grid}>
+              <section className={`card ${s.viewCard}`}>
+                <div className="card-title">
+                  <div>
+                    <h2>{view.name}</h2>
+                    <p>Live view — updates every second</p>
+                  </div>
+                </div>
+                <Intersection view={view} />
+                <Legend />
+              </section>
+              <div className={s.side}>
+                <fieldset disabled={offline}>
+                  <ControlPanel key={view.junctionId} view={view} operatorId={operatorId || 'operator-1'} notify={notify} />
+                </fieldset>
+              </div>
+            </main>
+            <TechDetails view={view} />
+            <AuditLog junctionId={view.junctionId} version={view.version} />
+          </>
+        )}
+      </div>
+
+      <div className={s.toasts} aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
-            {t.text}
+          <div key={t.id} className={`${s.toast} ${t.kind === 'ok' ? '' : s[t.kind]}`}>
+            <span aria-hidden>{TOAST_ICON[t.kind]}</span>
+            <span>{t.text}</span>
           </div>
         ))}
       </div>

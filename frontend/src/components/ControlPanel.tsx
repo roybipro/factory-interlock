@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { api, describe, newId, NetworkError, VEHICLE_TYPES, type ApiResult, type Direction, type JunctionView, type PhaseId, type VehicleType } from '@/lib/api';
+import { api, describe, newId, NetworkError, type ApiResult, type Direction, type JunctionView, type PhaseId, type VehicleType } from '@/lib/api';
+import { DIRECTION_LABEL, PHASE_LABEL, VEHICLE, friendly, seconds } from '@/lib/labels';
+import styles from './ControlPanel.module.css';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error', text: string) => void;
 
@@ -17,8 +19,8 @@ interface BtnProps {
 function Btn({ k, busySet, children, onClick, className, disabled, title }: BtnProps) {
   const busy = busySet.has(k);
   return (
-    <button className={className} onClick={onClick} disabled={disabled || busy} title={title} aria-busy={busy}>
-      {busy ? '…' : children}
+    <button type="button" className={`btn ${className ?? ''}`} onClick={onClick} disabled={disabled || busy} title={title} aria-busy={busy}>
+      {busy ? <span className={styles.spinner} aria-label="Working" /> : children}
     </button>
   );
 }
@@ -26,15 +28,24 @@ function Btn({ k, busySet, children, onClick, className, disabled, title }: BtnP
 interface StressRow {
   label: string;
   expect: string;
-  result: string;
-  status: number | null;
+  ok: boolean | null;
+  text: string;
+  code: string;
   ms: number;
 }
+
+const ADDABLE: VehicleType[] = ['TRUCK', 'FORKLIFT', 'EMPLOYEE_VEHICLE'];
+const DURATIONS: { s: number; label: string }[] = [
+  { s: 30, label: '30 s' },
+  { s: 60, label: '1 min' },
+  { s: 120, label: '2 min' },
+  { s: 300, label: '5 min' },
+];
+const MAX_ICONS = 6;
 
 export function ControlPanel({ view, operatorId, notify }: { view: JunctionView; operatorId: string; notify: Notify }) {
   const approaches = view.config.approaches;
   const [direction, setDirection] = useState<Direction>(approaches[0]!);
-  const [vehicleType, setVehicleType] = useState<VehicleType>('FORKLIFT');
   const [duration, setDuration] = useState(60);
   const [delay, setDelay] = useState(1500);
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -42,21 +53,26 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
   const jid = view.junctionId;
   const dir = approaches.includes(direction) ? direction : approaches[0]!;
 
-  /** Runs an API action with a per-button busy state and a toast describing the outcome. */
+  const addBusy = (key: string) => setBusy((b) => new Set(b).add(key));
+  const dropBusy = (key: string) =>
+    setBusy((b) => {
+      const n = new Set(b);
+      n.delete(key);
+      return n;
+    });
+
+  /** Runs an API action with a per-button busy state and a plain-language toast describing the outcome. */
   async function run(key: string, label: string, fn: () => Promise<ApiResult>) {
-    setBusy((b) => new Set(b).add(key));
+    addBusy(key);
     try {
       const r = await fn();
-      const text = `${label}: ${describe(r)}`;
-      notify(r.ok && r.body.outcome?.accepted !== false ? (r.body.duplicate ? 'warn' : 'ok') : r.status >= 500 ? 'error' : 'warn', text);
+      const f = friendly(r);
+      const kind = r.body.duplicate ? 'warn' : f.ok ? 'ok' : r.status >= 500 ? 'error' : 'warn';
+      notify(kind, `${label} — ${f.text}`);
     } catch (err) {
-      notify('error', err instanceof NetworkError ? 'Backend unreachable: action not delivered' : String(err));
+      notify('error', err instanceof NetworkError ? 'Cannot reach the server — nothing was sent' : String(err));
     } finally {
-      setBusy((b) => {
-        const n = new Set(b);
-        n.delete(key);
-        return n;
-      });
+      dropBusy(key);
     }
   }
 
@@ -66,20 +82,24 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
   const clearNext = (d: Direction) => {
     const head = view.queues[d]?.vehicles[0];
     if (!head) {
-      notify('warn', `${d} queue is empty`);
+      notify('warn', `Nobody is waiting on ${DIRECTION_LABEL[d]}`);
       return;
     }
-    run(`clear-${d}`, `Clear ${head.vehicleId}`, () =>
+    run(`clear-${d}`, `${VEHICLE[head.type].label} left ${DIRECTION_LABEL[d]}`, () =>
       api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: head.vehicleId, vehicle_type: head.type, direction: d, sequence_no: 2 }),
     );
   };
 
   const manual = (phase: PhaseId) =>
-    run(`manual-${phase}`, `Manual green ${phase}`, () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: operatorId, phase, duration_s: duration }));
+    run(`manual-${phase}`, `Keep ${PHASE_LABEL[phase]} green`, () =>
+      api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: operatorId, phase, duration_s: duration }),
+    );
 
   const unsafe = view.mode === 'DEGRADED' || view.mode === 'FAIL_SAFE';
-  const manualBlockedReason = unsafe ? `Refused while ${view.mode}` : view.mode === 'EMERGENCY' ? 'Emergency has priority' : undefined;
+  const manualBlockedReason = unsafe ? 'Not available during a safety hold' : view.mode === 'EMERGENCY' ? 'Not available while an ambulance is passing' : undefined;
   const phases = (['NS', 'EW'] as PhaseId[]).filter((p) => approaches.some((d) => (p === 'NS' ? d === 'NORTH' || d === 'SOUTH' : d === 'EAST' || d === 'WEST')));
+  const pending = !!view.controller.pendingCommand;
+  const online = view.controller.status === 'ONLINE';
 
   /** Fires several conflicting requests in the same tick so the backend has to serialize them. */
   async function stressTest() {
@@ -88,133 +108,240 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
     const ew = a.find((d) => d === 'EAST' || d === 'WEST') ?? a[a.length - 1]!;
     const dupId = newId('evt');
     const late = newId('veh');
+    const N = DIRECTION_LABEL[ns];
+    const E = DIRECTION_LABEL[ew];
     const shots: [string, string, () => Promise<ApiResult>][] = [
-      ['Truck arrives ' + ew, 'APPLIED', () => arrive('TRUCK', ew)],
-      ['EMERGENCY arrives ' + ns, 'APPLIED → mode EMERGENCY', () => arrive('EMERGENCY', ns)],
-      ['Manual green EW (stress-op)', 'APPLIED or EMERGENCY_ACTIVE (order-dependent)', () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: 'stress-op', phase: 'EW', duration_s: 60 })],
-      ['Forklift ' + ns + ' (copy 1)', 'one APPLIED…', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: newId('veh'), vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
-      ['Forklift (copy 2, same event_id)', '…one DUPLICATE', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: 'dup-ignored', vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
-      ['CLEARED seq 2 (before arrival)', 'IGNORED_NOT_QUEUED', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 2 })],
-      ['ARRIVED seq 1 (late)', 'IGNORED_STALE_SEQUENCE (or applied if it won the race)', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 1 })],
+      [`🚚 Truck arrives on ${E}`, 'APPLIED', () => arrive('TRUCK', ew)],
+      [`🚑 Ambulance arrives on ${N}`, 'APPLIED → mode EMERGENCY', () => arrive('EMERGENCY', ns)],
+      ['👷 Someone asks to hold East–West green', 'APPLIED or EMERGENCY_ACTIVE (order-dependent)', () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: 'stress-op', phase: 'EW', duration_s: 60 })],
+      [`🚜 Forklift on ${N} (message sent once)`, 'one APPLIED…', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: newId('veh'), vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
+      ['🚜 Same forklift message sent again', '…one DUPLICATE', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: 'dup-ignored', vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
+      ['🚚 "Truck left" arrives before "truck arrived"', 'IGNORED_NOT_QUEUED', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 2 })],
+      ['🚚 Late "truck arrived" message', 'IGNORED_STALE_SEQUENCE (or applied if it won the race)', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 1 })],
     ];
-    setBusy((b) => new Set(b).add('stress'));
-    setStress(shots.map(([label, expect]) => ({ label, expect, result: '…', status: null, ms: 0 })));
+    addBusy('stress');
+    setStress(shots.map(([label, expect]) => ({ label, expect, ok: null, text: 'Sending…', code: '', ms: 0 })));
     const t0 = performance.now();
     const results = await Promise.allSettled(shots.map(([, , fn]) => fn().then((r) => ({ r, ms: performance.now() - t0 }))));
     setStress(
       shots.map(([label, expect], i) => {
         const res = results[i]!;
-        return res.status === 'fulfilled'
-          ? { label, expect, result: describe(res.value.r), status: res.value.r.status, ms: Math.round(res.value.ms) }
-          : { label, expect, result: 'NETWORK ERROR', status: null, ms: 0 };
+        if (res.status !== 'fulfilled') return { label, expect, ok: false, text: 'Could not reach the server', code: 'NETWORK ERROR', ms: 0 };
+        const { r, ms } = res.value;
+        const f = friendly(r);
+        return { label, expect, ok: r.status < 300 && f.ok, text: f.text, code: `${r.status} ${describe(r)}`, ms: Math.round(ms) };
       }),
     );
-    setBusy((b) => {
-      const n = new Set(b);
-      n.delete('stress');
-      return n;
-    });
-    notify('ok', `Stress test: ${shots.length} requests fired concurrently, all serialized by the junction actor`);
+    dropBusy('stress');
+    notify('ok', `Stress test done — ${shots.length} requests sent at once, all handled safely one at a time`);
   }
 
   return (
-    <section className="panel controls">
-      <h2>Traffic simulation</h2>
-      <div className="row">
-        <label>
-          Approach
-          <select value={dir} onChange={(e) => setDirection(e.target.value as Direction)}>
+    <div className={styles.stack}>
+      {/* ---------- Roads ---------- */}
+      <section className="card">
+        <div className="card-title">
+          <div>
+            <h2>🚦 Roads</h2>
+            <p>Add vehicles to see the lights react</p>
+          </div>
+        </div>
+
+        <ul className={styles.roads}>
+          {approaches.map((d) => {
+            const q = view.queues[d];
+            const count = q?.count ?? 0;
+            const vehicles = q?.vehicles ?? [];
+            const extra = count - Math.min(vehicles.length, MAX_ICONS);
+            return (
+              <li key={d} className={styles.road}>
+                <span className={styles.roadName}>{DIRECTION_LABEL[d]}</span>
+                <span className={styles.queue} aria-label={`${count} waiting`}>
+                  {count === 0 ? (
+                    <span className="muted small">No one waiting</span>
+                  ) : (
+                    <>
+                      {vehicles.slice(0, MAX_ICONS).map((v) => (
+                        <span key={v.vehicleId} className={styles.vehicleIcon} title={VEHICLE[v.type].label}>
+                          {VEHICLE[v.type].icon}
+                        </span>
+                      ))}
+                      {extra > 0 && <span className={styles.more}>+{extra}</span>}
+                      <span className={styles.count}>{count} waiting</span>
+                    </>
+                  )}
+                </span>
+                <Btn busySet={busy} k={`clear-${d}`} className="btn-sm btn-ghost" onClick={() => clearNext(d)} disabled={!count}>
+                  Let one through
+                </Btn>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className={styles.section}>
+          <h3>Add a vehicle</h3>
+          <div className={styles.segmented} role="group" aria-label="Road">
             {approaches.map((d) => (
-              <option key={d}>{d}</option>
+              <button key={d} type="button" className={`btn btn-sm ${d === dir ? 'is-selected' : ''}`} aria-pressed={d === dir} onClick={() => setDirection(d)}>
+                {DIRECTION_LABEL[d]}
+              </button>
             ))}
-          </select>
-        </label>
-        <label>
-          Vehicle
-          <select value={vehicleType} onChange={(e) => setVehicleType(e.target.value as VehicleType)}>
-            {VEHICLE_TYPES.map((t) => (
-              <option key={t}>{t}</option>
+          </div>
+          <div className={styles.vehicleGrid}>
+            {ADDABLE.map((t) => (
+              <Btn key={t} busySet={busy} k={`arrive-${t}`} className={styles.vehicleBtn} onClick={() => run(`arrive-${t}`, `${VEHICLE[t].label} added on ${DIRECTION_LABEL[dir]}`, () => arrive(t, dir))}>
+                <span className={styles.bigIcon}>{VEHICLE[t].icon}</span>
+                <span>{VEHICLE[t].label}</span>
+              </Btn>
             ))}
-          </select>
-        </label>
-        <Btn busySet={busy} k="arrive" onClick={() => run('arrive', `${vehicleType} arrives ${dir}`, () => arrive(vehicleType, dir))}>Vehicle arrives</Btn>
-        <Btn busySet={busy} k={`clear-${dir}`} onClick={() => clearNext(dir)} disabled={!view.queues[dir]?.count}>Clear next ({view.queues[dir]?.count ?? 0})</Btn>
-      </div>
-      <div className="row">
-        {approaches.map((d) => (
-          <Btn key={d} busySet={busy} k={`emg-${d}`} className="danger" onClick={() => run(`emg-${d}`, `Emergency ${d}`, () => arrive('EMERGENCY', d))}>
-            🚨 Emergency {d}
+          </div>
+          <Btn busySet={busy} k={`emg-${dir}`} className="btn-danger btn-lg btn-block" onClick={() => run(`emg-${dir}`, `Ambulance sent from ${DIRECTION_LABEL[dir]}`, () => arrive('EMERGENCY', dir))}>
+            🚑 Send an ambulance from {DIRECTION_LABEL[dir]}
           </Btn>
-        ))}
-      </div>
+          <p className="muted small">Ambulances always get priority.</p>
+        </div>
+      </section>
 
-      <h2>Operator override</h2>
-      <div className="row">
-        <label>
-          Duration (s)
-          <input type="number" min={10} max={600} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
-        </label>
-        {phases.map((p) => (
-          <Btn key={p} busySet={busy} k={`manual-${p}`} onClick={() => manual(p)} disabled={!!manualBlockedReason} title={manualBlockedReason}>
-            Manual green {p}
-          </Btn>
-        ))}
-        <Btn busySet={busy} k="auto" onClick={() => run('auto', 'Return to automatic', () => api.command(jid, { type: 'RETURN_TO_AUTOMATIC', operator_id: operatorId }))} disabled={!view.manual}>
-          Return to automatic
-        </Btn>
-      </div>
-      {manualBlockedReason && <p className="hint">Manual green disabled: {manualBlockedReason}.</p>}
+      {/* ---------- Take control ---------- */}
+      <section className="card">
+        <div className="card-title">
+          <div>
+            <h2>👷 Take control</h2>
+            <p>Hold a road green by hand. It returns to automatic by itself.</p>
+          </div>
+        </div>
 
-      <h2>PLC / controller simulation</h2>
-      <div className="row">
-        <Btn busySet={busy} k="ack" onClick={() => run('ack', 'ACK', () => api.controller({ junction_id: jid, status: 'ACK' }))} disabled={!view.controller.pendingCommand}>ACK</Btn>
-        <Btn busySet={busy} k="nack" className="warn" onClick={() => run('nack', 'NACK', () => api.controller({ junction_id: jid, status: 'NACK' }))} disabled={!view.controller.pendingCommand}>NACK</Btn>
-        <label>
-          Delay (ms)
-          <input type="number" min={0} max={60000} step={250} value={delay} onChange={(e) => setDelay(Number(e.target.value))} />
-        </label>
-        <Btn busySet={busy} k="dack" onClick={() => run('dack', `Delayed ACK (${delay} ms)`, () => api.controller({ junction_id: jid, status: 'ACK', delay_ms: delay }))} disabled={!view.controller.pendingCommand}>Delayed ACK</Btn>
-        {view.controller.status === 'ONLINE' ? (
-          <Btn busySet={busy} k="off" className="danger" onClick={() => run('off', 'Controller OFFLINE', () => api.controller({ junction_id: jid, status: 'OFFLINE' }))}>Go OFFLINE</Btn>
-        ) : (
-          <Btn busySet={busy} k="on" onClick={() => run('on', 'Controller ONLINE', () => api.controller({ junction_id: jid, status: 'ONLINE' }))}>Bring ONLINE</Btn>
+        {view.manual && (
+          <p className={styles.held}>
+            Held by <strong>{view.manual.operatorId}</strong> · {seconds(view.manual.expiresAt - view.serverTime)} left
+          </p>
         )}
-      </div>
-      <label className="toggle">
-        <input
-          type="checkbox"
-          checked={view.controllerSim.autoAck}
-          onChange={(e) => run('cfg', `Auto-ACK ${e.target.checked ? 'on' : 'off'}`, () => api.controllerConfig({ junction_id: jid, auto_ack: e.target.checked }))}
-        />
-        PLC auto-ACKs commands (turn off to ACK/NACK by hand or to provoke an ACK timeout)
-      </label>
 
-      <h2>Race-condition check</h2>
-      <Btn busySet={busy} k="stress" className="primary wide" onClick={stressTest}>⚡ Concurrent stress test ({7} requests at once)</Btn>
-      {stress && (
-        <table className="stress">
-          <thead>
-            <tr>
-              <th>Request</th>
-              <th>Expected</th>
-              <th>Result</th>
-              <th>ms</th>
-            </tr>
-          </thead>
-          <tbody>
-            {stress.map((r) => (
-              <tr key={r.label}>
-                <td>{r.label}</td>
-                <td className="muted">{r.expect}</td>
-                <td className={r.status && r.status < 300 ? 'good' : 'bad'}>
-                  {r.status ?? ''} {r.result}
-                </td>
-                <td>{r.ms || ''}</td>
-              </tr>
+        <div className={styles.section}>
+          <h3>For how long?</h3>
+          <div className={styles.segmented} role="group" aria-label="Duration">
+            {DURATIONS.map((o) => (
+              <button key={o.s} type="button" className={`btn btn-sm ${o.s === duration ? 'is-selected' : ''}`} aria-pressed={o.s === duration} onClick={() => setDuration(o.s)}>
+                {o.label}
+              </button>
             ))}
-          </tbody>
-        </table>
-      )}
-    </section>
+          </div>
+          <div className={styles.actions}>
+            {phases.map((p) => (
+              <Btn key={p} busySet={busy} k={`manual-${p}`} className="btn-primary" onClick={() => manual(p)} disabled={!!manualBlockedReason} title={manualBlockedReason}>
+                Keep {PHASE_LABEL[p]} green
+              </Btn>
+            ))}
+            <Btn busySet={busy} k="auto" className="btn-soft" onClick={() => run('auto', 'Back to automatic', () => api.command(jid, { type: 'RETURN_TO_AUTOMATIC', operator_id: operatorId }))} disabled={!view.manual}>
+              Back to automatic
+            </Btn>
+          </div>
+          {manualBlockedReason && <p className="muted small">{manualBlockedReason}</p>}
+        </div>
+      </section>
+
+      {/* ---------- Testing tools ---------- */}
+      <details className="disclosure">
+        <summary>
+          🧪 Testing tools <span className="muted">simulate faults and race conditions</span>
+        </summary>
+        <div className="disclosure-body">
+          <div className={styles.sub}>
+            <div className={styles.subHead}>
+              <h3>Light controller (PLC) simulator</h3>
+              <span className={`chip ${online ? 'chip-good' : 'chip-danger'}`}>
+                <span className="dot" /> {online ? 'Online' : 'Offline'}
+              </span>
+            </div>
+            <p className="muted small">The controller is the box that physically switches the lamps. Use these to pretend it misbehaves.</p>
+
+            <label className={styles.toggle}>
+              <input
+                type="checkbox"
+                checked={view.controllerSim.autoAck}
+                disabled={busy.has('cfg')}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  run('cfg', `Confirm changes automatically ${on ? 'on' : 'off'}`, () => api.controllerConfig({ junction_id: jid, auto_ack: on }));
+                }}
+              />
+              Confirm changes automatically
+            </label>
+
+            <div className={styles.actions}>
+              <Btn busySet={busy} k="ack" onClick={() => run('ack', 'Change confirmed', () => api.controller({ junction_id: jid, status: 'ACK' }))} disabled={!pending}>
+                ✔ Confirm change
+              </Btn>
+              <Btn busySet={busy} k="nack" onClick={() => run('nack', 'Change rejected', () => api.controller({ junction_id: jid, status: 'NACK' }))} disabled={!pending}>
+                ✖ Reject change
+              </Btn>
+            </div>
+            <div className={styles.delayRow}>
+              <label className="field">
+                Delay (ms)
+                <input type="number" min={0} max={60000} step={250} value={delay} onChange={(e) => setDelay(Number(e.target.value))} className={styles.delayInput} />
+              </label>
+              <Btn busySet={busy} k="dack" onClick={() => run('dack', `Confirm after ${delay} ms`, () => api.controller({ junction_id: jid, status: 'ACK', delay_ms: delay }))} disabled={!pending}>
+                Confirm after delay
+              </Btn>
+            </div>
+            {!pending && <p className="muted small">Nothing waiting for confirmation</p>}
+
+            <div className={styles.actions}>
+              {online ? (
+                <Btn busySet={busy} k="off" className="btn-danger" onClick={() => run('off', 'Controller unplugged', () => api.controller({ junction_id: jid, status: 'OFFLINE' }))}>
+                  Unplug controller
+                </Btn>
+              ) : (
+                <Btn busySet={busy} k="on" className="btn-primary" onClick={() => run('on', 'Controller reconnected', () => api.controller({ junction_id: jid, status: 'ONLINE' }))}>
+                  Reconnect controller
+                </Btn>
+              )}
+            </div>
+          </div>
+
+          <div className={styles.sub}>
+            <h3>Stress test</h3>
+            <p className="muted small">Sends 7 conflicting requests at the same instant to prove nothing unsafe can happen.</p>
+            <Btn busySet={busy} k="stress" className="btn-primary btn-block" onClick={stressTest}>
+              ⚡ Run stress test
+            </Btn>
+            {stress && (
+              <div className={styles.tableWrap}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Request</th>
+                      <th>Expected</th>
+                      <th>Result</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stress.map((r) => (
+                      <tr key={r.label}>
+                        <td>{r.label}</td>
+                        <td className="muted mono">{r.expect}</td>
+                        <td>
+                          <div>
+                            {r.ok === null ? '⏳' : r.ok ? '✅' : '⚠️'} {r.text}
+                          </div>
+                          {r.code && (
+                            <div className="muted mono">
+                              {r.code}
+                              {r.ms ? ` · ${r.ms} ms` : ''}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </details>
+    </div>
   );
 }

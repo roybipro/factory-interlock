@@ -1,107 +1,232 @@
-import type { ActualSignal, Direction, JunctionView, VehicleType } from '@/lib/api';
+import type { ActualSignal, Direction, JunctionView, Signal } from '@/lib/api';
+import { DIRECTION_LABEL, PHASE_LABEL, STAGE_LABEL, VEHICLE, seconds } from '@/lib/labels';
+import styles from './Intersection.module.css';
 
-const COLORS: Record<ActualSignal, string> = { GREEN: '#22c55e', YELLOW: '#facc15', RED: '#ef4444', UNKNOWN: '#64748b' };
-const TYPE_STYLE: Record<VehicleType, { label: string; color: string }> = {
-  EMERGENCY: { label: 'E', color: '#f43f5e' },
-  TRUCK: { label: 'T', color: '#38bdf8' },
-  FORKLIFT: { label: 'F', color: '#fb923c' },
-  EMPLOYEE_VEHICLE: { label: 'V', color: '#a3e635' },
+/*
+ * Top-down picture of the junction (viewBox 400×400).
+ * Roads are 100 wide: vertical x 150–250, horizontal y 150–250, centre box 150–250.
+ * Traffic drives on the right, so each approach queues on its own incoming lane.
+ */
+
+const ROAD_MIN = 150;
+const ROAD_MAX = 250;
+const ROAD_W = ROAD_MAX - ROAD_MIN;
+const VEHICLE_STEP = 22;
+const MAX_SHOWN = 5;
+
+interface Geometry {
+  /** Centre of the traffic-light housing. */
+  light: [number, number];
+  /** First (front-of-queue) vehicle position. */
+  queue: [number, number];
+  /** Offset between queued vehicles, pointing away from the junction. */
+  step: [number, number];
+  /** Centre of the road-name pill. */
+  label: [number, number];
+  /** Area of the road arm, used to fade closed approaches. */
+  arm: [number, number, number, number];
+}
+
+const LAYOUT: Record<Direction, Geometry> = {
+  NORTH: { light: [126, 112], queue: [175, 138], step: [0, -VEHICLE_STEP], label: [200, 14], arm: [ROAD_MIN, 0, ROAD_W, ROAD_MIN] },
+  SOUTH: { light: [274, 288], queue: [225, 262], step: [0, VEHICLE_STEP], label: [200, 386], arm: [ROAD_MIN, ROAD_MAX, ROAD_W, 400 - ROAD_MAX] },
+  EAST: { light: [274, 112], queue: [262, 175], step: [VEHICLE_STEP, 0], label: [345, 138], arm: [ROAD_MAX, ROAD_MIN, 400 - ROAD_MAX, ROAD_W] },
+  WEST: { light: [126, 288], queue: [138, 225], step: [-VEHICLE_STEP, 0], label: [55, 262], arm: [0, ROAD_MIN, ROAD_MIN, ROAD_W] },
 };
 
-/** Geometry per approach: where its signal head sits and which way its queue grows. */
-const LAYOUT: Record<Direction, { light: [number, number]; queue: [number, number]; step: [number, number]; label: [number, number] }> = {
-  NORTH: { light: [118, 112], queue: [180, 146], step: [0, -24], label: [200, 18] },
-  SOUTH: { light: [282, 288], queue: [220, 254], step: [0, 24], label: [200, 392] },
-  EAST: { light: [288, 118], queue: [254, 180], step: [24, 0], label: [360, 150] },
-  WEST: { light: [112, 282], queue: [146, 220], step: [-24, 0], label: [40, 256] },
-};
+const DIRS: Direction[] = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
 
-const CLOSED_BLOCK: Record<Direction, [number, number, number, number]> = {
-  NORTH: [160, 0, 80, 160],
-  SOUTH: [160, 240, 80, 160],
-  EAST: [240, 160, 160, 80],
-  WEST: [0, 160, 160, 80],
-};
+const STAGE_CLASS = { GREEN: styles.stageGo, YELLOW: styles.stageSlow, ALL_RED: styles.stageStop } as const;
 
-function SignalHead({ x, y, desired, actual, dir }: { x: number; y: number; desired?: ActualSignal; actual?: ActualSignal; dir: Direction }) {
-  const mismatch = desired !== actual;
+const SIGNAL_WORD: Record<Signal, string> = { GREEN: 'green', YELLOW: 'yellow', RED: 'red' };
+
+/** A realistic three-lamp traffic light driven by what the floor really shows. */
+function TrafficLight({ dir, x, y, actual, desired }: { dir: Direction; x: number; y: number; actual?: ActualSignal; desired?: Signal }) {
+  const shown: ActualSignal = actual ?? 'UNKNOWN';
+  const waiting = desired !== undefined && desired !== actual;
+  const name = DIRECTION_LABEL[dir];
+  const status = shown === 'UNKNOWN' ? 'unknown — the controller has not confirmed it' : SIGNAL_WORD[shown];
+  const lamps: { signal: Signal; cy: number; on: string }[] = [
+    { signal: 'RED', cy: -18, on: styles.lampRed },
+    { signal: 'YELLOW', cy: 0, on: styles.lampYellow },
+    { signal: 'GREEN', cy: 18, on: styles.lampGreen },
+  ];
   return (
-    <g transform={`translate(${x - 17},${y - 30})`}>
-      <title>{`${dir}: desired ${desired ?? '?'}, actual ${actual ?? '?'}`}</title>
-      <rect width="34" height="60" rx="6" fill="#0b1220" stroke={mismatch ? '#f97316' : '#334155'} strokeWidth={mismatch ? 2 : 1} strokeDasharray={mismatch ? '4 3' : undefined} />
-      <circle cx="17" cy="16" r="10" fill="none" stroke={COLORS[desired ?? 'UNKNOWN']} strokeWidth="3.5" />
-      <text x="17" y="20" textAnchor="middle" className="svg-tiny">D</text>
-      <circle cx="17" cy="44" r="10" fill={COLORS[actual ?? 'UNKNOWN']} />
-      <text x="17" y="48" textAnchor="middle" className="svg-tiny dark">{actual === 'UNKNOWN' ? '?' : 'A'}</text>
+    <g transform={`translate(${x},${y})`}>
+      <title>{`${name} light: ${status}`}</title>
+      {/* pole */}
+      <rect x={-2} y={29} width={4} height={10} rx={1} className={styles.pole} />
+      <rect x={-13} y={-29} width={26} height={58} rx={7} className={styles.housing} />
+      {lamps.map((l) => (
+        <circle key={l.signal} cx={0} cy={l.cy} r={7.5} className={shown === l.signal ? `${styles.lamp} ${l.on}` : `${styles.lamp} ${styles.lampOff}`} />
+      ))}
+      {shown === 'UNKNOWN' && (
+        <g>
+          <circle cx={0} cy={0} r={10} className={styles.unknownBadge} />
+          <text x={0} y={0.5} className={styles.unknownText}>
+            ?
+          </text>
+        </g>
+      )}
+      {waiting && (
+        <g transform="translate(16,-30)" className={styles.waitingBadge}>
+          <title>{`Changing to ${desired} — waiting for the controller to confirm`}</title>
+          <circle r={10} className={styles.waitingCircle} />
+          <text y={0.5} className={styles.waitingIcon}>
+            ⏳
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+
+function RoadLabel({ x, y, text }: { x: number; y: number; text: string }) {
+  const w = text.length * 6.1 + 18;
+  return (
+    <g>
+      <rect x={x - w / 2} y={y - 10} width={w} height={20} rx={10} className={styles.labelPill} />
+      <text x={x} y={y + 0.5} className={styles.labelText}>
+        {text}
+      </text>
     </g>
   );
 }
 
 export function Intersection({ view }: { view: JunctionView }) {
-  const approaches = new Set(view.config.approaches);
-  return (
-    <svg viewBox="0 0 400 400" className="intersection" role="img" aria-label={`${view.name}: ${view.stage} ${view.activePhase ?? ''}`}>
-      <rect x="160" y="0" width="80" height="400" className="road" />
-      <rect x="0" y="160" width="400" height="80" className="road" />
-      {(Object.keys(CLOSED_BLOCK) as Direction[])
-        .filter((d) => !approaches.has(d))
-        .map((d) => {
-          const [x, y, w, h] = CLOSED_BLOCK[d];
-          return <rect key={d} x={x} y={y} width={w} height={h} className="road-closed" />;
-        })}
-      <line x1="200" y1="0" x2="200" y2="160" className="lane" />
-      <line x1="200" y1="240" x2="200" y2="400" className="lane" />
-      <line x1="0" y1="200" x2="160" y2="200" className="lane" />
-      <line x1="240" y1="200" x2="400" y2="200" className="lane" />
-      <rect x="160" y="160" width="80" height="80" className={`box stage-${view.stage.toLowerCase()}`} />
-      <text x="200" y="196" textAnchor="middle" className="svg-stage">{view.stage.replace('_', ' ')}</text>
-      <text x="200" y="214" textAnchor="middle" className="svg-small">
-        {view.activePhase ?? (view.targetPhase ? `→ ${view.targetPhase}` : '—')}
-        {view.stageRemainingMs !== null ? ` · ${(view.stageRemainingMs / 1000).toFixed(1)}s` : ''}
-      </text>
+  const open = new Set(view.config.approaches);
+  const stageClass = STAGE_CLASS[view.stage];
+  const phaseLine = view.activePhase ? PHASE_LABEL[view.activePhase] : view.targetPhase ? `→ ${PHASE_LABEL[view.targetPhase]}` : '';
+  const countdown = view.stageRemainingMs !== null ? seconds(view.stageRemainingMs) : null;
 
-      {view.config.approaches.map((d) => {
-        const L = LAYOUT[d];
-        const q = view.queues[d] ?? { count: 0, vehicles: [] };
-        return (
-          <g key={d}>
-            <text x={L.label[0]} y={L.label[1]} textAnchor="middle" className="svg-dir">
-              {d} · {q.count}
-            </text>
-            {q.vehicles.slice(0, 5).map((v, i) => {
-              const x = L.queue[0] + L.step[0] * i;
-              const y = L.queue[1] + L.step[1] * i;
-              const s = TYPE_STYLE[v.type];
-              return (
-                <g key={v.vehicleId}>
-                  <title>{`${v.vehicleId} (${v.type}) waiting ${(v.waitMs / 1000).toFixed(0)}s`}</title>
-                  <rect x={x - 9} y={y - 9} width="18" height="18" rx="4" fill={s.color} className={v.type === 'EMERGENCY' ? 'pulse' : ''} />
-                  <text x={x} y={y + 4} textAnchor="middle" className="svg-tiny dark">{s.label}</text>
-                </g>
-              );
-            })}
-            {q.count > 5 && (
-              <text x={L.queue[0] + L.step[0] * 5} y={L.queue[1] + L.step[1] * 5 + 4} textAnchor="middle" className="svg-small">
-                +{q.count - 5}
+  return (
+    <div className={styles.wrap}>
+      <svg viewBox="0 0 400 400" className={styles.svg} role="img" aria-label={`${view.name}: ${STAGE_LABEL[view.stage]}${phaseLine ? `, ${phaseLine}` : ''}`}>
+        <defs>
+          <pattern id="ix-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="10" height="10" className={styles.hatchBg} />
+            <line x1="0" y1="0" x2="0" y2="10" className={styles.hatchLine} />
+          </pattern>
+        </defs>
+
+        {/* grass */}
+        <rect x="0" y="0" width="400" height="400" rx="18" className={styles.grass} />
+
+        {/* roads */}
+        <rect x={ROAD_MIN} y="0" width={ROAD_W} height="400" className={styles.road} />
+        <rect x="0" y={ROAD_MIN} width="400" height={ROAD_W} className={styles.road} />
+
+        {/* dashed centre lines + stop lines */}
+        <line x1="200" y1="0" x2="200" y2={ROAD_MIN} className={styles.lane} />
+        <line x1="200" y1={ROAD_MAX} x2="200" y2="400" className={styles.lane} />
+        <line x1="0" y1="200" x2={ROAD_MIN} y2="200" className={styles.lane} />
+        <line x1={ROAD_MAX} y1="200" x2="400" y2="200" className={styles.lane} />
+        <line x1={ROAD_MIN + 2} y1={ROAD_MIN - 4} x2="198" y2={ROAD_MIN - 4} className={styles.stopLine} />
+        <line x1="202" y1={ROAD_MAX + 4} x2={ROAD_MAX - 2} y2={ROAD_MAX + 4} className={styles.stopLine} />
+        <line x1={ROAD_MAX + 4} y1={ROAD_MIN + 2} x2={ROAD_MAX + 4} y2="198" className={styles.stopLine} />
+        <line x1={ROAD_MIN - 4} y1="202" x2={ROAD_MIN - 4} y2={ROAD_MAX - 2} className={styles.stopLine} />
+
+        {/* closed approaches */}
+        {DIRS.filter((d) => !open.has(d)).map((d) => {
+          const [x, y, w, h] = LAYOUT[d].arm;
+          return (
+            <g key={d}>
+              <title>{`No road to the ${DIRECTION_LABEL[d]}`}</title>
+              <rect x={x} y={y} width={w} height={h} fill="url(#ix-hatch)" className={styles.closed} />
+              <text x={x + w / 2} y={y + h / 2} className={styles.closedText}>
+                No road
               </text>
-            )}
-            <SignalHead x={L.light[0]} y={L.light[1]} dir={d} desired={view.desiredSignals[d]} actual={view.actualSignals[d]} />
-          </g>
-        );
-      })}
-    </svg>
+            </g>
+          );
+        })}
+
+        {/* centre box */}
+        <rect x={ROAD_MIN + 4} y={ROAD_MIN + 4} width={ROAD_W - 8} height={ROAD_W - 8} rx={14} className={`${styles.centre} ${stageClass}`} />
+        <text x="200" y={phaseLine || countdown ? 188 : 200} className={`${styles.stageWord} ${stageClass}`}>
+          {STAGE_LABEL[view.stage]}
+        </text>
+        {phaseLine && (
+          <text x="200" y="210" className={styles.phaseText}>
+            {phaseLine}
+          </text>
+        )}
+        {countdown && (
+          <text x="200" y={phaseLine ? 228 : 212} className={styles.countText}>
+            {countdown}
+          </text>
+        )}
+
+        {/* approaches */}
+        {view.config.approaches.map((d) => {
+          const L = LAYOUT[d];
+          const q = view.queues[d] ?? { count: 0, vehicles: [] };
+          const shown = q.vehicles.slice(0, MAX_SHOWN);
+          const extra = q.count - shown.length;
+          const label = q.count > 0 ? `${DIRECTION_LABEL[d]} · ${q.count} waiting` : DIRECTION_LABEL[d];
+          return (
+            <g key={d}>
+              {shown.map((v, i) => {
+                const x = L.queue[0] + L.step[0] * i;
+                const y = L.queue[1] + L.step[1] * i;
+                const info = VEHICLE[v.type];
+                return (
+                  <g key={v.vehicleId} className={v.type === 'EMERGENCY' ? styles.ambulance : undefined}>
+                    <title>{`${info.label} ${v.vehicleId} · waiting ${seconds(v.waitMs)}`}</title>
+                    <circle cx={x} cy={y} r={10} className={styles.vehicle} style={{ stroke: info.color }} />
+                    <text x={x} y={y + 0.5} className={styles.vehicleIcon}>
+                      {info.icon}
+                    </text>
+                  </g>
+                );
+              })}
+              {extra > 0 && (
+                <g>
+                  <title>{`${extra} more waiting`}</title>
+                  <rect
+                    x={L.queue[0] + L.step[0] * MAX_SHOWN - 13}
+                    y={L.queue[1] + L.step[1] * MAX_SHOWN - 9}
+                    width={26}
+                    height={18}
+                    rx={9}
+                    className={styles.morePill}
+                  />
+                  <text x={L.queue[0] + L.step[0] * MAX_SHOWN} y={L.queue[1] + L.step[1] * MAX_SHOWN + 0.5} className={styles.moreText}>
+                    +{extra}
+                  </text>
+                </g>
+              )}
+              <TrafficLight dir={d} x={L.light[0]} y={L.light[1]} actual={view.actualSignals[d]} desired={view.desiredSignals[d]} />
+              <RoadLabel x={L.label[0]} y={L.label[1]} text={label} />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
 export function Legend() {
   return (
-    <div className="legend">
-      <span><i className="ring" /> D = desired (commanded)</span>
-      <span><i className="dot" /> A = actual (PLC-confirmed)</span>
-      <span><i className="dash" /> dashed = awaiting ACK / diverged</span>
-      {Object.entries(TYPE_STYLE).map(([t, s]) => (
-        <span key={t}>
-          <i className="chip" style={{ background: s.color }}>{s.label}</i> {t.replace('_', ' ').toLowerCase()}
+    <div className={styles.legend}>
+      <span className={styles.legendItem}>
+        <i className={`${styles.legendLamp} ${styles.lampGreen}`} /> Go
+      </span>
+      <span className={styles.legendItem}>
+        <i className={`${styles.legendLamp} ${styles.lampYellow}`} /> Slow down
+      </span>
+      <span className={styles.legendItem}>
+        <i className={`${styles.legendLamp} ${styles.lampRed}`} /> Stop
+      </span>
+      <span className={styles.legendItem}>
+        <span aria-hidden>⏳</span> Waiting for controller
+      </span>
+      <span className={styles.legendSep} aria-hidden />
+      {Object.values(VEHICLE).map((v) => (
+        <span key={v.label} className={styles.legendItem}>
+          <i className={styles.legendVehicle} style={{ borderColor: v.color }} aria-hidden>
+            {v.icon}
+          </i>
+          {v.label}
         </span>
       ))}
     </div>

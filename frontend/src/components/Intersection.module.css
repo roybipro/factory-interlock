@@ -1,0 +1,177 @@
+.wrap {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* ----- ground & roads ----- */
+.grass { fill: var(--grass); }
+.road { fill: var(--road); }
+.lane { stroke: var(--surface); stroke-width: 2.5; stroke-dasharray: 12 10; opacity: 0.9; }
+.stopLine { stroke: var(--surface); stroke-width: 4; stroke-linecap: round; }
+
+.hatchBg { fill: var(--surface-2); }
+.hatchLine { stroke: var(--border-strong); stroke-width: 4; }
+.closed { opacity: 0.95; }
+.closedText {
+  fill: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* ----- centre box ----- */
+.centre {
+  fill: var(--surface);
+  stroke-width: 3;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.12));
+  transition: stroke 0.3s;
+}
+.centre.stageGo { stroke: var(--good); fill: var(--good-soft); }
+.centre.stageSlow { stroke: var(--warn); fill: var(--warn-soft); }
+.centre.stageStop { stroke: var(--danger); fill: var(--danger-soft); }
+
+.stageWord {
+  font-size: 15px;
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+  letter-spacing: -0.01em;
+}
+.stageWord.stageGo { fill: var(--good); }
+.stageWord.stageSlow { fill: var(--warn); }
+.stageWord.stageStop { fill: var(--danger); }
+
+.phaseText {
+  fill: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.countText {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----- traffic lights ----- */
+.pole { fill: var(--light-off); }
+.housing {
+  fill: var(--text);
+  stroke: var(--light-off);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.25));
+}
+.lamp { transition: fill 0.25s, opacity 0.25s; }
+.lampOff { fill: var(--light-off); opacity: 0.85; }
+.lampRed { fill: var(--light-red); filter: drop-shadow(0 0 5px var(--light-red)); }
+.lampYellow { fill: var(--light-yellow); filter: drop-shadow(0 0 5px var(--light-yellow)); }
+.lampGreen { fill: var(--light-green); filter: drop-shadow(0 0 5px var(--light-green)); }
+
+.unknownBadge { fill: var(--surface); stroke: var(--muted); stroke-width: 2; }
+.unknownText {
+  fill: var(--text-2);
+  font-size: 13px;
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.waitingBadge { animation: ixBlink 1s ease-in-out infinite alternate; }
+.waitingCircle { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 2; }
+.waitingIcon { font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+
+/* ----- vehicles ----- */
+.vehicle {
+  fill: var(--surface);
+  stroke-width: 3;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.25));
+}
+.vehicleIcon { font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.ambulance { animation: ixPulse 0.8s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+
+.morePill { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1; }
+.moreText {
+  fill: var(--text-2);
+  font-size: 10px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* ----- road name pills ----- */
+.labelPill {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.1));
+}
+.labelText {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+/* ----- legend ----- */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.45rem 1rem;
+  margin-top: 0.85rem;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.legendItem { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.legendSep { width: 1px; height: 16px; background: var(--border-strong); }
+.legendLamp {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--light-off);
+}
+.legendLamp.lampRed { background: var(--light-red); box-shadow: 0 0 6px var(--light-red); filter: none; }
+.legendLamp.lampYellow { background: var(--light-yellow); box-shadow: 0 0 6px var(--light-yellow); filter: none; }
+.legendLamp.lampGreen { background: var(--light-green); box-shadow: 0 0 6px var(--light-green); filter: none; }
+.legendVehicle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--border-strong);
+  background: var(--surface);
+  font-style: normal;
+  font-size: 11px;
+}
+
+@keyframes ixPulse {
+  from { transform: scale(1); opacity: 1; }
+  to { transform: scale(1.18); opacity: 0.75; }
+}
+@keyframes ixBlink {
+  from { opacity: 1; }
+  to { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambulance, .waitingBadge { animation: none; }
+}

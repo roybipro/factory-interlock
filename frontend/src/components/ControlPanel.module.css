@@ -1,0 +1,54 @@
+.stack { display: flex; flex-direction: column; gap: 1rem; }
+
+.section { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 1rem; }
+.section h3, .sub h3 { color: var(--text-2); }
+
+/* ----- road list ----- */
+.roads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.road {
+  display: grid; grid-template-columns: 4.5rem 1fr auto; align-items: center; gap: 0.75rem;
+  padding: 0.55rem 0.75rem; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.roadName { font-weight: 650; }
+.queue { display: flex; align-items: center; flex-wrap: wrap; gap: 0.2rem; min-width: 0; }
+.vehicleIcon { font-size: 1.2rem; line-height: 1; }
+.more { font-size: 0.8rem; font-weight: 600; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.45rem; }
+.count { margin-left: 0.4rem; font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+
+/* ----- segmented pickers ----- */
+.segmented { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.segmented > :global(.btn) { flex: 1 1 0; min-width: 4.5rem; }
+
+/* ----- add vehicle ----- */
+.vehicleGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
+.vehicleBtn { flex-direction: column; gap: 0.25rem; min-height: 88px; padding: 0.7rem 0.5rem; border-radius: var(--radius); background: var(--surface); }
+.vehicleBtn:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
+.bigIcon { font-size: 2rem; line-height: 1; }
+
+/* ----- take control ----- */
+.held {
+  padding: 0.6rem 0.8rem; border-radius: var(--radius-sm); background: var(--info-soft); color: var(--info); font-size: 0.9rem;
+}
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.actions > :global(.btn) { flex: 1 1 auto; }
+
+/* ----- testing tools ----- */
+.sub { display: flex; flex-direction: column; gap: 0.65rem; padding-top: 1rem; }
+.sub + .sub { margin-top: 1rem; border-top: 1px solid var(--border); }
+.subHead { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.toggle { display: flex; align-items: center; gap: 0.55rem; font-weight: 550; cursor: pointer; }
+.delayRow { display: flex; align-items: flex-end; gap: 0.5rem; flex-wrap: wrap; }
+.delayInput { width: 8rem; }
+.tableWrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.tableWrap tr:last-child td { border-bottom: none; }
+
+.spinner {
+  width: 1em; height: 1em; border-radius: 50%; display: inline-block;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 420px) {
+  .road { grid-template-columns: 1fr auto; }
+  .queue { grid-column: 1 / -1; order: 3; }
+}
