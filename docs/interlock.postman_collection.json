@@ -1,0 +1,583 @@
+{
+  "info": {
+    "name": "Factory Bay Interlock API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000/api"
+    },
+    {
+      "key": "junctionId",
+      "value": "junction-a"
+    }
+  ],
+  "item": [
+    {
+      "name": "Junctions",
+      "item": [
+        {
+          "name": "List junctions",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/junctions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions"
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "Get junction",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/junctions/{{junctionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions",
+                "{{junctionId}}"
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "Create Junction B (T-junction)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/junctions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"junction-b\",\n  \"name\": \"Junction B\",\n  \"approaches\": [\n    \"NORTH\",\n    \"SOUTH\",\n    \"EAST\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "History (filtered)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/junctions/{{junctionId}}/history?type=MODE_CHANGED,EMERGENCY_PREEMPTION&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions",
+                "{{junctionId}}",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "MODE_CHANGED,EMERGENCY_PREEMPTION"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "header": []
+          }
+        },
+        {
+          "name": "History by direction",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/junctions/{{junctionId}}/history?direction=NORTH",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions",
+                "{{junctionId}}",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "direction",
+                  "value": "NORTH"
+                }
+              ]
+            },
+            "header": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "Telemetry",
+      "item": [
+        {
+          "name": "Truck arrives EAST",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/telemetry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telemetry",
+                "events"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{$guid}}\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"event_type\": \"VEHICLE_ARRIVED\",\n  \"vehicle_id\": \"truck-1\",\n  \"vehicle_type\": \"TRUCK\",\n  \"direction\": \"EAST\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"{{$isoTimestamp}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Truck clears EAST",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/telemetry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telemetry",
+                "events"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{$guid}}\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"event_type\": \"VEHICLE_CLEARED\",\n  \"vehicle_id\": \"truck-1\",\n  \"vehicle_type\": \"TRUCK\",\n  \"direction\": \"EAST\",\n  \"sequence_no\": 2,\n  \"timestamp\": \"{{$isoTimestamp}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Emergency arrives NORTH",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/telemetry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telemetry",
+                "events"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{$guid}}\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"event_type\": \"VEHICLE_ARRIVED\",\n  \"vehicle_id\": \"ambulance-1\",\n  \"vehicle_type\": \"EMERGENCY\",\n  \"direction\": \"NORTH\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"{{$isoTimestamp}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Emergency clears NORTH",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/telemetry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telemetry",
+                "events"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{$guid}}\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"event_type\": \"VEHICLE_CLEARED\",\n  \"vehicle_id\": \"ambulance-1\",\n  \"vehicle_type\": \"EMERGENCY\",\n  \"direction\": \"NORTH\",\n  \"sequence_no\": 2,\n  \"timestamp\": \"{{$isoTimestamp}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Duplicate (send twice)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/telemetry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telemetry",
+                "events"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"fixed-dup-1\",\n  \"junction_id\": \"{{junctionId}}\",\n  \"event_type\": \"VEHICLE_ARRIVED\",\n  \"vehicle_id\": \"forklift-dup\",\n  \"vehicle_type\": \"FORKLIFT\",\n  \"direction\": \"EAST\",\n  \"sequence_no\": 1,\n  \"timestamp\": \"{{$isoTimestamp}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Malformed (400)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/telemetry/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telemetry",
+                "events"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"bad\",\n  \"vehicle_type\": \"BICYCLE\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Operator commands",
+      "item": [
+        {
+          "name": "Manual green EW",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/junctions/{{junctionId}}/commands",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions",
+                "{{junctionId}}",
+                "commands"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"MANUAL_GREEN_REQUEST\",\n  \"operator_id\": \"op-1\",\n  \"phase\": \"EW\",\n  \"duration_s\": 120\n}"
+            }
+          }
+        },
+        {
+          "name": "Conflicting manual (other operator)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/junctions/{{junctionId}}/commands",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions",
+                "{{junctionId}}",
+                "commands"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"MANUAL_GREEN_REQUEST\",\n  \"operator_id\": \"op-2\",\n  \"phase\": \"NS\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Return to automatic",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/junctions/{{junctionId}}/commands",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "junctions",
+                "{{junctionId}}",
+                "commands"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"RETURN_TO_AUTOMATIC\",\n  \"operator_id\": \"op-1\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Controller simulation",
+      "item": [
+        {
+          "name": "Disable auto-ACK",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "config"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"auto_ack\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Enable auto-ACK",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "config"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"auto_ack\": true,\n  \"ack_delay_ms\": 300\n}"
+            }
+          }
+        },
+        {
+          "name": "ACK",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "ack"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"status\": \"ACK\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delayed ACK (4s, exceeds timeout)",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "ack"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"status\": \"ACK\",\n  \"delay_ms\": 4000\n}"
+            }
+          }
+        },
+        {
+          "name": "NACK",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "ack"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"status\": \"NACK\"\n}"
+            }
+          }
+        },
+        {
+          "name": "OFFLINE",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "ack"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"status\": \"OFFLINE\"\n}"
+            }
+          }
+        },
+        {
+          "name": "ONLINE",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/controller/ack",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "controller",
+                "ack"
+              ]
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"junction_id\": \"{{junctionId}}\",\n  \"status\": \"ONLINE\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "health"
+          ]
+        },
+        "header": []
+      }
+    }
+  ]
+}
