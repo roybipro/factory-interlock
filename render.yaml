@@ -1,0 +1,19 @@
+# Render Blueprint for the Interlock API (the Next.js console is deployed on Vercel).
+# Render dashboard → New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: factory-interlock-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # Free instances have an ephemeral disk: the SQLite file resets on each deploy/restart
+      # (junction-a is re-seeded on boot). Attach a paid persistent disk to keep history.
+      - key: DB_PATH
+        value: ./data/interlock.db
