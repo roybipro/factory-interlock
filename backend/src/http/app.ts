@@ -112,7 +112,8 @@ export function buildApp(svc: JunctionService) {
   app.post('/api/telemetry/events', async (req, res) => {
     const event = parse(telemetryEventSchema, req.body);
     const r = await svc.ingest(event);
-    const status = r.duplicate ? 200 : statusFor(r.outcome);
+    // A retried event gets the same status as the original answer; `duplicate` tells them apart.
+    const status = statusFor(r.outcome);
     res.status(status).json({ ok: r.outcome.accepted, duplicate: r.duplicate, outcome: r.outcome, data: { queues: r.view.queues, mode: r.view.mode, version: r.view.version } });
   });
 

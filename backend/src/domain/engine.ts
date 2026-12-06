@@ -50,7 +50,13 @@ export const DEFAULT_WEIGHTS: ScoringWeights = {
   hysteresis: 5,
 };
 
-const MAX_TRACKED_VEHICLES = 5_000;
+/**
+ * Out-of-order protection only needs recent history: forget a vehicle's last sequence_no once it is
+ * no longer queued and has been quiet for SEQ_TTL_MS, and never track more than MAX_TRACKED_VEHICLES.
+ * This keeps the state (cloned and compared on every tick) small.
+ */
+const SEQ_TTL_MS = 10 * 60_000;
+const MAX_TRACKED_VEHICLES = 1_000;
 
 /** Mutable working copy for one step. Only engine.ts mutates state, and only on a clone. */
 class Ctx {
@@ -407,7 +413,7 @@ function applyTelemetry(ctx: Ctx, e: TelemetryEvent): Outcome {
     return ok('IGNORED_STALE_SEQUENCE', `sequence_no ${e.sequence_no} <= last seen ${prev.seq} for ${e.vehicle_id}`);
   }
   s.vehicleSeq[e.vehicle_id] = { seq: e.sequence_no, at: now };
-  pruneVehicleSeq(s);
+  pruneVehicleSeq(s, now);
 
   const found = findVehicle(s, e.vehicle_id);
 
@@ -627,10 +633,13 @@ function oldestEmergency(s: JunctionState): { direction: Direction; vehicle: Que
   return best;
 }
 
-function pruneVehicleSeq(s: JunctionState): void {
+function pruneVehicleSeq(s: JunctionState, now: number): void {
+  const queued = new Set(Object.values(s.queues).flatMap((q) => (q ?? []).map((v) => v.vehicleId)));
+  for (const [k, v] of Object.entries(s.vehicleSeq)) {
+    if (!queued.has(k) && now - v.at > SEQ_TTL_MS) delete s.vehicleSeq[k];
+  }
   const keys = Object.keys(s.vehicleSeq);
   if (keys.length <= MAX_TRACKED_VEHICLES) return;
-  const queued = new Set(Object.values(s.queues).flatMap((q) => (q ?? []).map((v) => v.vehicleId)));
   keys
     .filter((k) => !queued.has(k))
     .sort((a, b) => s.vehicleSeq[a]!.at - s.vehicleSeq[b]!.at)

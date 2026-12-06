@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_TIMING } from '../domain/engine.js';
 import { DIRECTIONS, MODES, PHASES, VEHICLE_TYPES } from '../domain/types.js';
 
 const id = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/, 'only letters, digits and _ . : -');
@@ -47,8 +48,9 @@ export const createJunctionSchema = z
       })
       .partial()
       .strict()
-      .refine((t) => t.minGreenMs === undefined || t.maxGreenMs === undefined || t.minGreenMs <= t.maxGreenMs, {
-        message: 'minGreenMs must not exceed maxGreenMs',
+      .refine((t) => (t.minGreenMs ?? DEFAULT_TIMING.minGreenMs) <= (t.maxGreenMs ?? DEFAULT_TIMING.maxGreenMs), {
+        message: 'minGreenMs must not exceed maxGreenMs (defaults: 8000 / 45000)',
+        path: ['minGreenMs'],
       })
       .optional(),
   })

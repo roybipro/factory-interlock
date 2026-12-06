@@ -359,6 +359,18 @@ describe('crash recovery', () => {
   });
 });
 
+describe('out-of-order memory', () => {
+  it('forgets departed vehicles after a while but keeps queued ones', () => {
+    const sim = new Sim();
+    sim.arrive('gone', 'TRUCK', 'NORTH');
+    sim.clear('gone', 'TRUCK', 'NORTH');
+    sim.arrive('waiting', 'TRUCK', 'EAST');
+    sim.now += 11 * 60_000;
+    sim.arrive('fresh', 'FORKLIFT', 'SOUTH');
+    expect(Object.keys(sim.state.vehicleSeq).sort()).toEqual(['fresh', 'waiting']);
+  });
+});
+
 describe('fuzz: invariants hold under random input', () => {
   it('never produces conflicting greens or illegal transitions', () => {
     let seed = 42;

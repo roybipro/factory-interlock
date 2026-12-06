@@ -84,6 +84,22 @@ describe('telemetry API', () => {
     expect(svc.get('junction-a').view().queues.NORTH!.count).toBe(1);
   });
 
+  it('answers a retried rejected event with the same status as the original', async () => {
+    svc.create({ id: 'tee', name: 'Tee', approaches: ['NORTH', 'SOUTH', 'EAST'] });
+    const e = ev({ junction_id: 'tee', direction: 'WEST' });
+    const first = await request(app).post('/api/telemetry/events').send(e);
+    const retry = await request(app).post('/api/telemetry/events').send(e);
+    expect(first.status).toBe(422);
+    expect(retry.status).toBe(422);
+    expect(retry.body.duplicate).toBe(true);
+  });
+
+  it('rejects timing where min green would exceed the default max green', async () => {
+    const res = await request(app).post('/api/junctions').send({ id: 'slow', name: 'Slow', timing: { maxGreenMs: 5_000 } });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+  });
+
   it('404s for an unknown junction', async () => {
     const res = await request(app).post('/api/telemetry/events').send(ev({ junction_id: 'nope' }));
     expect(res.status).toBe(404);

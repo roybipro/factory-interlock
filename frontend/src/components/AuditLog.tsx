@@ -183,8 +183,10 @@ export function AuditLog({ junctionId, version }: { junctionId: string; version:
         const page = r.body.data;
 
         if (beforeId) {
-          // "Load older": append, but only onto the list it was requested for.
+          // "Load older": append, but only onto the list it was requested for, and only if that list
+          // still ends at beforeId. A refresh that replaced the list meanwhile would otherwise leave a gap.
           if (shownKey.current !== queryKey) return;
+          if (rowsRef.current[rowsRef.current.length - 1]?.id !== beforeId) return;
           setRows((prev) => [...prev, ...page.filter((x) => !prev.some((p) => p.id === x.id))]);
           setNextBefore(r.body.nextBeforeId);
         } else {

@@ -100,6 +100,7 @@ export default function Console() {
               value={operatorId}
               onChange={(e) => setOperatorId(e.target.value.replace(/[^A-Za-z0-9_.:-]/g, ''))}
               aria-label="Your operator name"
+              maxLength={64}
               placeholder="operator-1"
             />
           </label>
