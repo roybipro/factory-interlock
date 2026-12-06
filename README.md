@@ -2,6 +2,9 @@
 
 Event-driven interlock backend plus an operator console for shared factory corridors. Forklifts, AGVs, trucks and emergency vehicles cross junctions controlled by a simulated PLC.
 
+**Live demo:** https://factory-interlock.vercel.app (operator console on Vercel)
+**API:** https://factory-interlock-api.onrender.com/api/health (Render free tier: the first request after ~15 min idle takes ~30 s to wake, and the SQLite data resets on redeploy)
+
 | Layer | Tech | Where |
 |---|---|---|
 | Domain engine (state machine, scheduling, safety invariants) | Pure TypeScript, no I/O | `backend/src/domain/` |
