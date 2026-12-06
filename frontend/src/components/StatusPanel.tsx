@@ -1,6 +1,6 @@
 import type { Direction, JunctionView } from '@/lib/api';
 import { DIRECTIONS } from '@/lib/api';
-import { DIRECTION_LABEL, PHASE_LABEL, headline, reasonText, seconds } from '@/lib/labels';
+import { DIRECTION_LABEL, PHASE_LABEL, headline, nextChangeMs, reasonText, seconds } from '@/lib/labels';
 import styles from './StatusPanel.module.css';
 
 const TONE_CLASS = {
@@ -14,6 +14,7 @@ const TONE_CLASS = {
 /** Big, calm banner that says in one glance what the junction is doing. */
 export function StatusHero({ view }: { view: JunctionView }) {
   const h = headline(view);
+  const next = nextChangeMs(view);
   const pending = view.controller.pendingCommand;
   const urgent = view.mode === 'EMERGENCY' || view.mode === 'FAIL_SAFE';
   return (
@@ -25,11 +26,11 @@ export function StatusHero({ view }: { view: JunctionView }) {
         <h2 className={styles.title}>{h.title}</h2>
         <p className={styles.detail}>{h.detail}</p>
       </div>
-      {(view.stageRemainingMs !== null || pending) && (
+      {(next !== null || pending) && (
         <div className={styles.side}>
-          {view.stageRemainingMs !== null && (
+          {next !== null && (
             <div className={styles.countdown}>
-              <span className={styles.countNum}>{seconds(view.stageRemainingMs)}</span>
+              <span className={styles.countNum}>{seconds(next)}</span>
               <span className={styles.countCaption}>until next change</span>
             </div>
           )}

@@ -3,6 +3,14 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { AuditEntry, JunctionState } from '../domain/types.js';
 
+/** An event_id was already used by another junction (ids are globally unique). */
+export class EventIdConflictError extends Error {
+  constructor(eventId: string) {
+    super(`event_id ${eventId} was already used for another junction`);
+    this.name = 'EventIdConflictError';
+  }
+}
+
 export class ConcurrencyError extends Error {
   constructor(junctionId: string, expected: number) {
     super(`Optimistic lock failed for ${junctionId} (expected version ${expected})`);
@@ -137,9 +145,11 @@ export class Repository {
         this.insertAudits(state, audits);
       }
       if (telemetry) {
-        this.db
-          .prepare('INSERT INTO telemetry_events (event_id, junction_id, received_at, payload_json, outcome_json) VALUES (?, ?, ?, ?, ?)')
+        const res = this.db
+          .prepare('INSERT OR IGNORE INTO telemetry_events (event_id, junction_id, received_at, payload_json, outcome_json) VALUES (?, ?, ?, ?, ?)')
           .run(telemetry.eventId, state.junctionId, telemetry.receivedAt, JSON.stringify(telemetry.payload), JSON.stringify(telemetry.outcome));
+        // Another junction's actor stored the same event_id first: roll back this whole step.
+        if (res.changes !== 1) throw new EventIdConflictError(telemetry.eventId);
       }
     });
   }
@@ -174,7 +184,8 @@ export class Repository {
     }
     if (f.direction) {
       // A direction matches entries about that direction OR about the phase that contains it.
-      where.push('(direction = ? OR phase = ?)');
+      // Rows with their own direction must match it exactly; phase-only rows (e.g. stage changes) match via the phase.
+      where.push('(direction = ? OR (direction IS NULL AND phase = ?))');
       args.push(f.direction, f.direction === 'NORTH' || f.direction === 'SOUTH' ? 'NS' : 'EW');
     }
     if (f.phase) {

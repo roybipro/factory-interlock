@@ -241,12 +241,32 @@ describe('emergency preemption', () => {
   });
 });
 
+describe('resting in all-red', () => {
+  it('drops a stale target phase when its demand disappears during clearance', () => {
+    const sim = new Sim();
+    sim.arrive('f1', 'FORKLIFT', 'NORTH');
+    sim.advance(12_000); // NS green
+    sim.arrive('t1', 'TRUCK', 'EAST');
+    sim.clear('f1', 'FORKLIFT', 'NORTH'); // NS empty -> clearance towards EW
+    sim.advance(5_500); // into ALL_RED with target EW
+    sim.clear('t1', 'TRUCK', 'EAST'); // EW demand gone before it turned green
+    sim.advance(3_000);
+    expect(sim.state.stage).toBe('ALL_RED');
+    expect(sim.state.targetPhase).toBeNull();
+  });
+});
+
 describe('manual override policy', () => {
   it('rejects a conflicting request from another operator, allows the holder to change it', () => {
     const sim = new Sim();
     sim.send({ kind: 'OPERATOR', command: { type: 'MANUAL_GREEN_REQUEST', operator_id: 'op1', phase: 'NS' } });
     const r = sim.send({ kind: 'OPERATOR', command: { type: 'MANUAL_GREEN_REQUEST', operator_id: 'op2', phase: 'EW' } });
     expect(r.outcome.code).toBe('MANUAL_HELD_BY_OTHER_OPERATOR');
+    // Asking for the SAME phase must not let another operator take over or extend the hold.
+    const before = sim.state.manual;
+    const same = sim.send({ kind: 'OPERATOR', command: { type: 'MANUAL_GREEN_REQUEST', operator_id: 'op2', phase: 'NS' } });
+    expect(same.outcome.code).toBe('MANUAL_HELD_BY_OTHER_OPERATOR');
+    expect(sim.state.manual).toEqual(before);
     const r2 = sim.send({ kind: 'OPERATOR', command: { type: 'MANUAL_GREEN_REQUEST', operator_id: 'op1', phase: 'EW' } });
     expect(r2.outcome.accepted).toBe(true);
     expect(sim.state.manual?.phase).toBe('EW');
@@ -363,5 +383,5 @@ describe('fuzz: invariants hold under random input', () => {
     const legal = /^(ALL_RED->GREEN:(NS|EW)|GREEN->YELLOW|YELLOW->ALL_RED|ALL_RED->ALL_RED.*|(GREEN|YELLOW)->ALL_RED\(failsafe\))$/;
     for (const t of sim.stageLog) expect(t).toMatch(legal);
     expect(sim.stageLog.filter((t) => t.includes('GREEN:')).length).toBeGreaterThan(10);
-  });
+  }, 30_000); // long-running by design: thousands of random steps
 });

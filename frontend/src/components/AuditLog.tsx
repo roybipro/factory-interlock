@@ -148,6 +148,8 @@ const TONE_CLASS: Record<Tone, string> = {
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+const PAGE = 50;
+
 /** Server-side filtered activity feed; refreshes when the junction version changes. */
 export function AuditLog({ junctionId, version }: { junctionId: string; version: number }) {
   const [category, setCategory] = useState<Category>('all');
@@ -158,29 +160,57 @@ export function AuditLog({ junctionId, version }: { junctionId: string; version:
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
-  const inflight = useRef(false);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
 
   const type = CATEGORIES.find((c) => c.key === category)!.types.join(',');
+  const queryKey = `${junctionId}|${type}|${direction}|${mode}`;
+
+  // Which query the rows on screen belong to, and the newest request issued: late answers for an
+  // older query or an older refresh are thrown away instead of overwriting newer results.
+  const shownKey = useRef<string | null>(null);
+  const latestRefresh = useRef(0);
+  const pending = useRef(0);
 
   const load = useCallback(
     async (beforeId?: number) => {
-      if (inflight.current && !beforeId) return;
-      inflight.current = true;
+      const reqId = beforeId ? 0 : ++latestRefresh.current;
+      pending.current += 1;
       setLoading(true);
       try {
-        const r = await api.history(junctionId, { type, direction, mode, limit: '50', before_id: beforeId?.toString() });
+        const r = await api.history(junctionId, { type, direction, mode, limit: String(PAGE), before_id: beforeId?.toString() });
         if (!r.ok) throw new Error(r.body.error ? outcomeText(r.body.error.code) : `Request failed (HTTP ${r.status})`);
-        setRows((prev) => (beforeId ? [...prev, ...r.body.data] : r.body.data));
-        setNextBefore(r.body.nextBeforeId);
+        const page = r.body.data;
+
+        if (beforeId) {
+          // "Load older": append, but only onto the list it was requested for.
+          if (shownKey.current !== queryKey) return;
+          setRows((prev) => [...prev, ...page.filter((x) => !prev.some((p) => p.id === x.id))]);
+          setNextBefore(r.body.nextBeforeId);
+        } else {
+          if (reqId !== latestRefresh.current) return; // a newer refresh was issued meanwhile
+          const sameQuery = shownKey.current === queryKey;
+          shownKey.current = queryKey;
+          const prev = rowsRef.current;
+          const oldest = page.length ? page[page.length - 1]!.id : Infinity;
+          // Keep older pages the user already loaded when the new first page overlaps them.
+          const overlaps = page.length < PAGE || prev.some((p) => p.id >= oldest);
+          if (!sameQuery || !overlaps || prev.length <= PAGE) {
+            setRows(page);
+            setNextBefore(r.body.nextBeforeId);
+          } else {
+            setRows([...page, ...prev.filter((p) => p.id < oldest)]);
+          }
+        }
         setError(null);
       } catch (err) {
         setError(err instanceof NetworkError ? "Couldn't reach the server — showing the last loaded activity" : err instanceof Error ? err.message : String(err));
       } finally {
-        inflight.current = false;
-        setLoading(false);
+        pending.current -= 1;
+        if (pending.current === 0) setLoading(false);
       }
     },
-    [junctionId, type, direction, mode],
+    [junctionId, type, direction, mode, queryKey],
   );
 
   // Reload on filter change and whenever the junction state advances.

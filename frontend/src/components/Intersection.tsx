@@ -1,5 +1,5 @@
 import type { ActualSignal, Direction, JunctionView, Signal } from '@/lib/api';
-import { DIRECTION_LABEL, PHASE_LABEL, STAGE_LABEL, VEHICLE, seconds } from '@/lib/labels';
+import { DIRECTION_LABEL, PHASE_LABEL, STAGE_LABEL, VEHICLE, nextChangeMs, seconds } from '@/lib/labels';
 import styles from './Intersection.module.css';
 
 /*
@@ -97,7 +97,8 @@ export function Intersection({ view }: { view: JunctionView }) {
   const open = new Set(view.config.approaches);
   const stageClass = STAGE_CLASS[view.stage];
   const phaseLine = view.activePhase ? PHASE_LABEL[view.activePhase] : view.targetPhase ? `→ ${PHASE_LABEL[view.targetPhase]}` : '';
-  const countdown = view.stageRemainingMs !== null ? seconds(view.stageRemainingMs) : null;
+  const next = nextChangeMs(view);
+  const countdown = next !== null ? seconds(next) : null;
 
   return (
     <div className={styles.wrap}>

@@ -47,6 +47,9 @@ export const createJunctionSchema = z
       })
       .partial()
       .strict()
+      .refine((t) => t.minGreenMs === undefined || t.maxGreenMs === undefined || t.minGreenMs <= t.maxGreenMs, {
+        message: 'minGreenMs must not exceed maxGreenMs',
+      })
       .optional(),
   })
   .strict();

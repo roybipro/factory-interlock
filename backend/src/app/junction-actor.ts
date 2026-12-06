@@ -1,7 +1,7 @@
 import { step } from '../domain/engine.js';
 import type { AuditEntry, EngineInput, JunctionState, Outcome, TelemetryEvent } from '../domain/types.js';
 import { toView, type JunctionView } from '../domain/view.js';
-import type { Repository } from '../infra/db.js';
+import { EventIdConflictError, type Repository } from '../infra/db.js';
 import type { ControllerPort } from '../infra/controller-sim.js';
 
 export interface ActorDeps {
@@ -67,6 +67,7 @@ export class JunctionActor {
     return this.enqueue(() => {
       // Dedupe inside the mailbox, so two copies of one event racing each other are still serialized.
       const seen = this.deps.repo.findTelemetry(event.event_id);
+      if (seen && seen.junctionId !== this.id) throw new EventIdConflictError(event.event_id);
       if (seen) return { outcome: seen.outcome as Outcome, duplicate: true, view: this.view() };
       return this.process({ kind: 'TELEMETRY', event }, `sensor:${event.vehicle_id}`, event);
     });

@@ -15,6 +15,7 @@ export function useJunctionStream(junctionId: string | null) {
   useEffect(() => {
     if (!junctionId) return;
     setView(null);
+    lastMessage.current = 0; // the watchdog must not judge this stream by the previous junction's heartbeat
     setLink('connecting');
     const es = new EventSource(`${API_BASE}/junctions/${encodeURIComponent(junctionId)}/stream`);
     es.addEventListener('snapshot', (e) => {

@@ -74,17 +74,31 @@ export function friendly(r: ApiResult): { ok: boolean; text: string } {
 
 export const seconds = (ms: number) => `${Math.max(0, Math.ceil(ms / 1000))}s`;
 
+/**
+ * Time until the lights actually change, or null when nothing is scheduled.
+ * The engine rests in ALL_RED past its timer when there is no demand, so a raw
+ * stageRemainingMs of 0 there must not be shown as a countdown.
+ */
+export function nextChangeMs(v: JunctionView): number | null {
+  const ms = v.stageRemainingMs;
+  if (ms === null || ms <= 0) return null;
+  if (v.stage === 'YELLOW') return ms;
+  if (v.stage === 'ALL_RED' && v.targetPhase) return ms;
+  return null;
+}
+
 /** One-line headline + explanation of what the junction is doing right now. */
 export function headline(v: JunctionView): { icon: string; tone: Tone; title: string; detail: string } {
   const m = MODE_INFO[v.mode];
-  const left = v.stageRemainingMs !== null ? ` in ${seconds(v.stageRemainingMs)}` : '';
+  const next = nextChangeMs(v);
+  const left = next !== null ? ` in ${seconds(next)}` : '';
   const stageLine =
     v.stage === 'GREEN' && v.activePhase
       ? `${PHASE_LABEL[v.activePhase]} traffic has a green light.`
       : v.stage === 'YELLOW' && v.activePhase
         ? `${PHASE_LABEL[v.activePhase]} lights turn red${left}.`
         : v.targetPhase
-          ? `All lights are red. ${PHASE_LABEL[v.targetPhase]} goes green${left}.`
+          ? `All lights are red. ${PHASE_LABEL[v.targetPhase]} goes green${left || ' next'}.`
           : 'All lights are red. No traffic is waiting.';
   switch (v.mode) {
     case 'FAIL_SAFE':

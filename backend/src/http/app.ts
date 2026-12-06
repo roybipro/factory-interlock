@@ -5,7 +5,7 @@ import { ConflictError, JunctionService, NotFoundError } from '../app/junction-s
 import { InvariantViolation } from '../domain/signals.js';
 import type { Outcome } from '../domain/types.js';
 import type { JunctionView } from '../domain/view.js';
-import { ConcurrencyError } from '../infra/db.js';
+import { ConcurrencyError, EventIdConflictError } from '../infra/db.js';
 import {
   controllerAckSchema,
   controllerConfigSchema,
@@ -123,6 +123,7 @@ export function buildApp(svc: JunctionService) {
     const { report, delayMs } = svc.controller.simulate(body.junction_id, body.status, { commandId: body.command_id, delayMs: body.delay_ms });
     if (delayMs > 0) {
       svc.controller.later(delayMs, () => {
+        svc.controller.applyLink(body.junction_id, report.status);
         svc.reportFromController(body.junction_id, report).catch((err) => console.error('delayed report failed', err));
       });
       res.status(202).json({ ok: true, scheduled: true, delayMs, report });
@@ -153,6 +154,8 @@ export function buildApp(svc: JunctionService) {
       res.status(400).json({ ok: false, error: { code: 'VALIDATION_FAILED', message: err.message } });
     } else if (err instanceof NotFoundError) {
       res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: err.message } });
+    } else if (err instanceof EventIdConflictError) {
+      res.status(409).json({ ok: false, error: { code: 'EVENT_ID_CONFLICT', message: err.message } });
     } else if (err instanceof ConflictError || err instanceof ConcurrencyError) {
       res.status(409).json({ ok: false, error: { code: 'CONFLICT', message: err.message } });
     } else if (err instanceof InvariantViolation) {

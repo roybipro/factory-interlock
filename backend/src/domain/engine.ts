@@ -210,6 +210,9 @@ function advance(ctx: Ctx): void {
       // Invariant 4 in practice: GREEN is only commanded once the controller CONFIRMED all-red.
       if (next && !s.controller.pending && allRed(s.actual, ctx.approaches)) {
         enterStage(ctx, 'GREEN', next, `${s.mode}_GREEN`);
+      } else if (!next && s.mode === 'AUTOMATIC' && s.targetPhase) {
+        // Demand for the target went away while clearing: rest in all-red instead of advertising a stale target.
+        s.targetPhase = null;
       }
     }
   } else {
@@ -505,7 +508,8 @@ function applyOperator(ctx: Ctx, cmd: OperatorCommand): Outcome {
   if (!PHASE_DIRECTIONS[phase].some((d) => ctx.approaches.includes(d))) return reject('UNKNOWN_PHASE', `Junction has no ${phase} approaches`);
   if (s.mode === 'DEGRADED' || s.mode === 'FAIL_SAFE') return reject('CONTROLLER_UNHEALTHY', `Manual green refused while ${s.mode}`);
   if (s.mode === 'EMERGENCY') return reject('EMERGENCY_ACTIVE', 'An emergency vehicle has priority; retry after it clears');
-  if (s.manual && s.manual.operatorId !== cmd.operator_id && s.manual.phase !== phase) {
+  // The hold belongs to one operator: others may not change, extend or take it over until it ends.
+  if (s.manual && s.manual.operatorId !== cmd.operator_id) {
     return reject('MANUAL_HELD_BY_OTHER_OPERATOR', `Override held by ${s.manual.operatorId} for ${s.manual.phase} until ${new Date(s.manual.expiresAt).toISOString()}`);
   }
 

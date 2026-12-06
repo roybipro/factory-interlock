@@ -42,6 +42,14 @@ const DURATIONS: { s: number; label: string }[] = [
   { s: 300, label: '5 min' },
 ];
 const MAX_ICONS = 6;
+const STRESS_OPERATOR = 'stress-test';
+
+/**
+ * Sequence number for a "vehicle left" sent from the console. It must be higher than whatever the
+ * vehicle's sensor used on arrival (the engine drops anything <= the last seen), so use the clock.
+ */
+let lastSeq = 0;
+const nextSeq = () => (lastSeq = Math.max(lastSeq + 1, Date.now()));
 
 export function ControlPanel({ view, operatorId, notify }: { view: JunctionView; operatorId: string; notify: Notify }) {
   const approaches = view.config.approaches;
@@ -86,7 +94,7 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
       return;
     }
     run(`clear-${d}`, `${VEHICLE[head.type].label} left ${DIRECTION_LABEL[d]}`, () =>
-      api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: head.vehicleId, vehicle_type: head.type, direction: d, sequence_no: 2 }),
+      api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: head.vehicleId, vehicle_type: head.type, direction: d, sequence_no: nextSeq() }),
     );
   };
 
@@ -108,12 +116,15 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
     const ew = a.find((d) => d === 'EAST' || d === 'WEST') ?? a[a.length - 1]!;
     const dupId = newId('evt');
     const late = newId('veh');
+    // The manual request should conflict with the ambulance, and must name a phase this junction has.
+    const ambulancePhase: PhaseId = ns === 'NORTH' || ns === 'SOUTH' ? 'NS' : 'EW';
+    const rival = phases.find((p) => p !== ambulancePhase) ?? phases[0]!;
     const N = DIRECTION_LABEL[ns];
     const E = DIRECTION_LABEL[ew];
     const shots: [string, string, () => Promise<ApiResult>][] = [
       [`🚚 Truck arrives on ${E}`, 'APPLIED', () => arrive('TRUCK', ew)],
       [`🚑 Ambulance arrives on ${N}`, 'APPLIED → mode EMERGENCY', () => arrive('EMERGENCY', ns)],
-      ['👷 Someone asks to hold East–West green', 'APPLIED or EMERGENCY_ACTIVE (order-dependent)', () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: 'stress-op', phase: 'EW', duration_s: 60 })],
+      [`👷 Someone asks to hold ${PHASE_LABEL[rival]} green`, 'APPLIED or EMERGENCY_ACTIVE (order-dependent)', () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: STRESS_OPERATOR, phase: rival, duration_s: 60 })],
       [`🚜 Forklift on ${N} (message sent once)`, 'one APPLIED…', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: newId('veh'), vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
       ['🚜 Same forklift message sent again', '…one DUPLICATE', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: 'dup-ignored', vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
       ['🚚 "Truck left" arrives before "truck arrived"', 'IGNORED_NOT_QUEUED', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 2 })],
@@ -132,6 +143,11 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
         return { label, expect, ok: r.status < 300 && f.ok, text: f.text, code: `${r.status} ${describe(r)}`, ms: Math.round(ms) };
       }),
     );
+    // If the fake operator's request won the race, hand control back so the real operator isn't locked out.
+    const manualShot = results[2];
+    if (manualShot?.status === 'fulfilled' && manualShot.value.r.ok) {
+      await api.command(jid, { type: 'RETURN_TO_AUTOMATIC', operator_id: STRESS_OPERATOR }).catch(() => undefined);
+    }
     dropBusy('stress');
     notify('ok', `Stress test done — ${shots.length} requests sent at once, all handled safely one at a time`);
   }

@@ -54,10 +54,17 @@ export class SimulatedController implements ControllerPort {
    */
   simulate(junctionId: string, status: ControllerReport['status'], opts: { commandId?: string; delayMs?: number }) {
     const s = this.getSettings(junctionId);
-    if (status === 'OFFLINE') this.settings.set(junctionId, { ...this.strip(s), online: false });
-    if (status === 'ONLINE') this.settings.set(junctionId, { ...this.strip(s), online: true });
     const report: ControllerReport = { status, commandId: opts.commandId ?? s.lastCommandId ?? undefined };
-    return { report, delayMs: opts.delayMs ?? 0 };
+    const delayMs = opts.delayMs ?? 0;
+    // Going OFFLINE/ONLINE takes effect when the report is delivered, so the PLC and the engine flip together.
+    if (delayMs === 0) this.applyLink(junctionId, status);
+    return { report, delayMs };
+  }
+
+  /** Called right before an OFFLINE/ONLINE report reaches the engine. */
+  applyLink(junctionId: string, status: ControllerReport['status']): void {
+    if (status !== 'OFFLINE' && status !== 'ONLINE') return;
+    this.settings.set(junctionId, { ...this.strip(this.getSettings(junctionId)), online: status === 'ONLINE' });
   }
 
   later(ms: number, fn: () => void): void {

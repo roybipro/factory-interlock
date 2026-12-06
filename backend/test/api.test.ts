@@ -42,6 +42,31 @@ afterEach(() => {
 });
 
 describe('telemetry API', () => {
+  it('refuses to reuse an event_id on another junction, even when both race', async () => {
+    svc.create({ id: 'junction-b', name: 'Junction B' });
+    const e = ev();
+    const [a, b] = await Promise.all([
+      request(app).post('/api/telemetry/events').send(e),
+      request(app).post('/api/telemetry/events').send({ ...e, junction_id: 'junction-b' }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const loser = a.status === 409 ? a : b;
+    expect(loser.body.error.code).toBe('EVENT_ID_CONFLICT');
+    const total = svc.get('junction-a').view().queues.NORTH!.count + svc.get('junction-b').view().queues.NORTH!.count;
+    expect(total).toBe(1);
+    // A later retry to the other junction is still refused rather than reported as its duplicate.
+    const again = await request(app).post('/api/telemetry/events').send({ ...e, junction_id: a.status === 409 ? 'junction-a' : 'junction-b' });
+    expect(again.status).toBe(409);
+  });
+
+  it('filters history by road without mixing in the opposite road', async () => {
+    await request(app).post('/api/telemetry/events').send(ev({ direction: 'SOUTH' }));
+    await request(app).post('/api/telemetry/events').send(ev({ direction: 'NORTH' }));
+    const res = await request(app).get('/api/junctions/junction-a/history?type=VEHICLE_ARRIVED&direction=NORTH');
+    expect(res.body.data.length).toBe(1);
+    expect(res.body.data[0].direction).toBe('NORTH');
+  });
+
   it('rejects malformed payloads with 400 and field details', async () => {
     const res = await request(app).post('/api/telemetry/events').send({ ...ev(), vehicle_type: 'BICYCLE', sequence_no: -1 });
     expect(res.status).toBe(400);
