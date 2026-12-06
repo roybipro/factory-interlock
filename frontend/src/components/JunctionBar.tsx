@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, DIRECTIONS, NetworkError, type Direction, type JunctionView } from '../api';
+import { api, DIRECTIONS, NetworkError, type Direction, type JunctionView } from '@/lib/api';
 import type { Notify } from './ControlPanel';
 
 interface Props {

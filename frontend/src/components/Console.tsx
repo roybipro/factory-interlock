@@ -1,11 +1,13 @@
+'use client';
+
 import { useCallback, useEffect, useState } from 'react';
-import { api, type JunctionView } from './api';
-import { AuditLog } from './components/AuditLog';
-import { ControlPanel, type Notify } from './components/ControlPanel';
-import { Intersection, Legend } from './components/Intersection';
-import { JunctionBar } from './components/JunctionBar';
-import { StatusPanel } from './components/StatusPanel';
-import { useJunctionStream } from './hooks/useJunctionStream';
+import { api, type JunctionView } from '@/lib/api';
+import { AuditLog } from '@/components/AuditLog';
+import { ControlPanel, type Notify } from '@/components/ControlPanel';
+import { Intersection, Legend } from '@/components/Intersection';
+import { JunctionBar } from '@/components/JunctionBar';
+import { StatusPanel } from '@/components/StatusPanel';
+import { useJunctionStream } from '@/hooks/useJunctionStream';
 
 interface Toast {
   id: number;
@@ -13,12 +15,14 @@ interface Toast {
   text: string;
 }
 
-export default function App() {
+/** The whole operator console. Client-only: it holds live state, SSE and localStorage. */
+export default function Console() {
   const [junctions, setJunctions] = useState<JunctionView[]>([]);
-  const [selected, setSelected] = useState<string | null>(() => localStorage.getItem('junction'));
+  const [selected, setSelected] = useState<string | null>(null);
   const [backendDown, setBackendDown] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
-  const [operatorId, setOperatorId] = useState(() => localStorage.getItem('operator') ?? 'operator-1');
+  const [operatorId, setOperatorId] = useState('operator-1');
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const { view, link } = useJunctionStream(selected);
 
@@ -42,6 +46,15 @@ export default function App() {
     }
   }, []);
 
+  // localStorage only exists in the browser: read saved preferences after mount (keeps SSR output stable).
+  useEffect(() => {
+    const savedJunction = localStorage.getItem('junction');
+    const savedOperator = localStorage.getItem('operator');
+    if (savedJunction) setSelected((cur) => cur ?? savedJunction);
+    if (savedOperator) setOperatorId(savedOperator);
+    setPrefsLoaded(true);
+  }, []);
+
   useEffect(() => {
     refreshList();
     const t = setInterval(refreshList, 5000); // keeps tab mode-dots fresh and detects backend recovery
@@ -52,8 +65,8 @@ export default function App() {
     if (selected) localStorage.setItem('junction', selected);
   }, [selected]);
   useEffect(() => {
-    localStorage.setItem('operator', operatorId);
-  }, [operatorId]);
+    if (prefsLoaded) localStorage.setItem('operator', operatorId);
+  }, [operatorId, prefsLoaded]);
 
   const offline = backendDown || link === 'offline';
 

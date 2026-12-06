@@ -1,4 +1,7 @@
-// Typed client for the Interlock REST API. All requests go through /api (Vite proxy in dev).
+// Typed client for the Interlock REST API.
+
+/** Backend base URL; override with NEXT_PUBLIC_API_URL (inlined at build time). */
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api').replace(/\/$/, '');
 
 export const DIRECTIONS = ['NORTH', 'SOUTH', 'EAST', 'WEST'] as const;
 export type Direction = (typeof DIRECTIONS)[number];
@@ -73,7 +76,7 @@ export class NetworkError extends Error {
 async function call<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -81,7 +84,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Ap
   } catch {
     throw new NetworkError();
   }
-  if (res.status >= 502 && res.status <= 504) throw new NetworkError(); // dev proxy: backend down
+  if (res.status >= 502 && res.status <= 504) throw new NetworkError(); // gateway in front of a down backend
   const json = await res.json().catch(() => ({}));
   return { status: res.status, ok: res.ok, body: json };
 }

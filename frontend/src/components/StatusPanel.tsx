@@ -1,4 +1,4 @@
-import type { JunctionView } from '../api';
+import type { JunctionView } from '@/lib/api';
 
 const secs = (ms: number) => `${Math.max(0, Math.round(ms / 1000))}s`;
 

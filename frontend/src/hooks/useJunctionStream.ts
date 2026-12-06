@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { JunctionView } from '../api';
+import { API_BASE, type JunctionView } from '@/lib/api';
 
 export type Link = 'connecting' | 'live' | 'offline';
 
@@ -16,7 +16,7 @@ export function useJunctionStream(junctionId: string | null) {
     if (!junctionId) return;
     setView(null);
     setLink('connecting');
-    const es = new EventSource(`/api/junctions/${encodeURIComponent(junctionId)}/stream`);
+    const es = new EventSource(`${API_BASE}/junctions/${encodeURIComponent(junctionId)}/stream`);
     es.addEventListener('snapshot', (e) => {
       lastMessage.current = Date.now();
       setLink('live');

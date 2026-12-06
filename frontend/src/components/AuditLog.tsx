@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, DIRECTIONS, MODES, NetworkError, type AuditRow } from '../api';
+import { api, DIRECTIONS, MODES, NetworkError, type AuditRow } from '@/lib/api';
 
 const TYPES = [
   'VEHICLE_ARRIVED',

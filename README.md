@@ -9,7 +9,7 @@ Event-driven interlock backend plus an operator console for shared factory corri
 | Persistence | SQLite (`node:sqlite`, WAL) | `backend/src/infra/db.ts` |
 | Controller adapter | Simulated PLC behind a `ControllerPort` interface | `backend/src/infra/controller-sim.ts` |
 | Transport | REST + Server-Sent Events (Express 5, zod validation) | `backend/src/http/` |
-| Operator console | React 19 + Vite | `frontend/` |
+| Operator console | React 19 + Next.js 16 (App Router, client components) | `frontend/` |
 
 ## Quick start
 
@@ -17,9 +17,11 @@ Requirements: **Node ≥ 22.13** (uses the built-in `node:sqlite`; tested on Nod
 
 ```bash
 cd backend && npm install && npm start        # API on http://localhost:4000, DB in backend/data/
-cd frontend && npm install && npm run dev     # console on http://localhost:5173 (proxies /api)
+cd frontend && npm install && npm run dev     # console on http://localhost:3000 (calls the API at NEXT_PUBLIC_API_URL)
 cd backend && npm test                        # 29 tests: domain, fuzzing, API concurrency, restart
 ```
+
+The console talks to `http://localhost:4000/api` by default; set `NEXT_PUBLIC_API_URL` (see `frontend/.env.example`) to point it elsewhere. The backend sends CORS headers, so the SSE stream connects directly with no proxy buffering.
 
 On first boot the backend seeds `junction-a`. Create Junction B and the others from the console ("+ New junction") or with `POST /api/junctions`.
 
@@ -162,7 +164,7 @@ Tested in `backend/test/api.test.ts` ("survives a restart").
 - SQLite persistence, an append-only audit log, crash recovery, and dynamic junction creation (any approach subset).
 - Simulated PLC: auto-ACK with a configurable delay, plus manual ACK, NACK, OFFLINE, ONLINE and delayed ACK.
 - REST API, SSE live stream, filterable and paginated history.
-- Operator console: live intersection showing desired vs actual signals, queues, mode and controller status; simulation and override panel; one-click concurrent stress test with expected vs actual results; filterable audit log; junction switching and creation; loading, busy and disabled states; offline banner and rejection toasts.
+- Operator console (Next.js App Router; `src/app/` holds the server shell and `src/components/Console.tsx` is the client boundary): live intersection showing desired vs actual signals, queues, mode and controller status; simulation and override panel; one-click concurrent stress test with expected vs actual results; filterable audit log; junction switching and creation; loading, busy and disabled states; offline banner and rejection toasts.
 - 29 automated backend tests.
 
 **Next**
@@ -175,7 +177,7 @@ Tested in `backend/test/api.test.ts` ("survives a restart").
 
 ## 6. AI / Tool Usage
 
-- **Claude Code (Anthropic)** was used as a pair-programmer throughout. It scaffolded the backend and frontend, drafted the domain engine, actor, persistence and API code with their tests, built the React console, and drafted this README. I directed the design decisions and reviewed and ran the code.
+- **Claude Code (Anthropic)** was used as a pair-programmer throughout. It scaffolded the backend and frontend, drafted the domain engine, actor, persistence and API code with their tests, built the React / Next.js console, and drafted this README. I directed the design decisions and reviewed and ran the code.
 - **Verification:** the domain tests, the invariant fuzz test, the API concurrency and restart tests, and a manual browser run of the stress test, emergency, offline and recovery flows.
 
 *(Edit this section so it accurately describes how you used the tools before submitting.)*

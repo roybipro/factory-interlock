@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, describe, newId, NetworkError, VEHICLE_TYPES, type ApiResult, type Direction, type JunctionView, type PhaseId, type VehicleType } from '../api';
+import { api, describe, newId, NetworkError, VEHICLE_TYPES, type ApiResult, type Direction, type JunctionView, type PhaseId, type VehicleType } from '@/lib/api';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error', text: string) => void;
 

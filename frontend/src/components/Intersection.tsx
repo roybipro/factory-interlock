@@ -1,4 +1,4 @@
-import type { ActualSignal, Direction, JunctionView, VehicleType } from '../api';
+import type { ActualSignal, Direction, JunctionView, VehicleType } from '@/lib/api';
 
 const COLORS: Record<ActualSignal, string> = { GREEN: '#22c55e', YELLOW: '#facc15', RED: '#ef4444', UNKNOWN: '#64748b' };
 const TYPE_STYLE: Record<VehicleType, { label: string; color: string }> = {
