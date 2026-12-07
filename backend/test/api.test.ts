@@ -169,6 +169,21 @@ describe('controller simulation', () => {
   });
 });
 
+describe('id rules', () => {
+  // Regression: ids made only of dots were accepted, but URL parsing rewrites them, so the junction was unreachable.
+  it('refuses ids that do not start with a letter or digit', async () => {
+    for (const bad of ['.', '..', '-x', '_x']) {
+      const r = await request(app).post('/api/junctions').send({ id: bad, name: 'Bad' });
+      expect(r.status, bad).toBe(400);
+      expect(r.body.error.code).toBe('VALIDATION_FAILED');
+    }
+    const ev2 = await request(app).post('/api/telemetry/events').send(ev({ event_id: '..' }));
+    expect(ev2.status).toBe(400);
+    const good = await request(app).post('/api/junctions').send({ id: 'bay.2', name: 'Bay 2' });
+    expect(good.status).toBe(201);
+  });
+});
+
 describe('persistence', () => {
   it('audit log is append-only at the database level', () => {
     expect(() => svc.repo.db.exec('UPDATE audit_log SET type = \'X\'')).toThrow(/append-only/);

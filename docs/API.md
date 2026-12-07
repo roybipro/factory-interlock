@@ -42,7 +42,7 @@ The response includes `duplicate` (true when this `event_id` was already process
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/junctions` | All junction snapshots |
-| POST | `/junctions` | `{ "id": "junction-b", "name": "Junction B", "approaches": ["NORTH","SOUTH","EAST"], "timing": { "minGreenMs": 8000, "maxGreenMs": 45000, "ackTimeoutMs": 3000, "starvationMs": 60000 } }`. `approaches` and `timing` are optional. |
+| POST | `/junctions` | `{ "id": "junction-b", "name": "Junction B", "approaches": ["NORTH","SOUTH","EAST"], "timing": { "minGreenMs": 8000, "maxGreenMs": 45000, "ackTimeoutMs": 3000, "starvationMs": 60000, "emergencyMaxMs": 120000 } }`. `approaches` and `timing` are optional. IDs start with a letter or digit, then letters, digits and `_ . : -` (max 64). |
 | GET | `/junctions/:id` | One snapshot (see the fields below) |
 | GET | `/junctions/:id/stream` | Server-Sent Events. Each `snapshot` event is sent on every change, plus a 1 s heartbeat |
 | POST | `/junctions/:id/commands` | Operator intents, see below |

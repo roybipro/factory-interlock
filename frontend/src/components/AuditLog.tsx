@@ -9,7 +9,7 @@ const CATEGORIES: { key: Category; label: string; types: string[] }[] = [
   { key: 'all', label: 'All', types: [] },
   { key: 'vehicles', label: '🚚 Vehicles', types: ['VEHICLE_ARRIVED', 'VEHICLE_CLEARED'] },
   { key: 'lights', label: '🚦 Lights', types: ['SIGNAL_STAGE_CHANGED', 'MODE_CHANGED'] },
-  { key: 'emergencies', label: '🚑 Emergencies', types: ['EMERGENCY_PREEMPTION', 'EMERGENCY_CLEARED', 'EMERGENCY_DEFERRED', 'EMERGENCY_QUEUED'] },
+  { key: 'emergencies', label: '🚑 Emergencies', types: ['EMERGENCY_PREEMPTION', 'EMERGENCY_CLEARED', 'EMERGENCY_DEFERRED', 'EMERGENCY_QUEUED', 'EMERGENCY_TIMEOUT'] },
   { key: 'operator', label: '👷 Operator', types: ['MANUAL_OVERRIDE_GRANTED', 'MANUAL_OVERRIDE_REJECTED', 'MANUAL_EXPIRED', 'RETURN_TO_AUTOMATIC'] },
   {
     key: 'controller',
@@ -48,6 +48,12 @@ const IGNORED_REASON: Record<string, string> = {
   NOT_IN_QUEUE: 'that vehicle was not waiting',
 };
 
+const IGNORED_KIND: Record<string, string> = {
+  STALE_SEQUENCE: 'an out-of-order',
+  ALREADY_QUEUED: 'a repeated arrival',
+  NOT_IN_QUEUE: 'a "vehicle left"',
+};
+
 /** Plain-language description of one activity row, plus an icon and colour tone. */
 export function sentence(r: AuditRow): { icon: string; tone: Tone; text: string } {
   const d = r.details ?? {};
@@ -76,7 +82,7 @@ export function sentence(r: AuditRow): { icon: string; tone: Tone; text: string 
     case 'EVENT_IGNORED': {
       const reason = str(d.reason) ?? '';
       const why = IGNORED_REASON[reason] ?? reasonText(reason);
-      const kind = reason === 'STALE_SEQUENCE' ? 'an out-of-order' : 'a duplicate';
+      const kind = IGNORED_KIND[reason] ?? 'a';
       return { icon: '🙈', tone: 'neutral', text: `Ignored ${kind} message${str(d.vehicleId) ? ` for ${d.vehicleId}` : ''} — ${why}` };
     }
     case 'SIGNAL_STAGE_CHANGED': {
@@ -96,6 +102,8 @@ export function sentence(r: AuditRow): { icon: string; tone: Tone; text: string 
       return { icon: '🚑', tone: 'danger', text: `Ambulance${fromThe} — clearing the way` };
     case 'EMERGENCY_CLEARED':
       return { icon: '🚑', tone: 'good', text: `Ambulance ${vehicleId} has passed — back to normal` };
+    case 'EMERGENCY_TIMEOUT':
+      return { icon: '⏱️', tone: 'warn', text: `Ambulance ${vehicleId} never reported leaving — assumed gone, back to normal` };
     case 'EMERGENCY_DEFERRED':
       return { icon: '🚑', tone: 'warn', text: `Ambulance${fromThe} has to wait — the lights are in a safety hold` };
     case 'EMERGENCY_QUEUED':
@@ -158,6 +166,7 @@ export function AuditLog({ junctionId, version }: { junctionId: string; version:
   const [rows, setRows] = useState<AuditRow[]>([]);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const rowsRef = useRef(rows);
@@ -177,6 +186,7 @@ export function AuditLog({ junctionId, version }: { junctionId: string; version:
       const reqId = beforeId ? 0 : ++latestRefresh.current;
       pending.current += 1;
       setLoading(true);
+      if (beforeId) setLoadingOlder(true);
       try {
         const r = await api.history(junctionId, { type, direction, mode, limit: String(PAGE), before_id: beforeId?.toString() });
         if (!r.ok) throw new Error(r.body.error ? outcomeText(r.body.error.code) : `Request failed (HTTP ${r.status})`);
@@ -210,6 +220,7 @@ export function AuditLog({ junctionId, version }: { junctionId: string; version:
       } finally {
         pending.current -= 1;
         if (pending.current === 0) setLoading(false);
+        if (beforeId) setLoadingOlder(false);
       }
     },
     [junctionId, type, direction, mode, queryKey],
@@ -312,8 +323,8 @@ export function AuditLog({ junctionId, version }: { junctionId: string; version:
 
       {nextBefore !== null && (
         <div className={styles.more}>
-          <button type="button" className="btn btn-soft btn-sm" onClick={() => load(nextBefore)} disabled={loading}>
-            {loading ? 'Loading…' : 'Load older'}
+          <button type="button" className="btn btn-soft btn-sm" onClick={() => load(nextBefore)} disabled={loadingOlder}>
+            {loadingOlder ? 'Loading…' : 'Load older'}
           </button>
         </div>
       )}

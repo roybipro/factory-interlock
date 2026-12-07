@@ -102,6 +102,7 @@ Every weight can be set per junction (`config.weights`). The console shows live 
 | EMERGENCY arrives (AUTOMATIC/MANUAL) | Mode → `EMERGENCY` at once. The current green goes YELLOW → ALL_RED → GREEN for the emergency phase, ignoring min-green but never the clearance sequence. If its phase is already green, the green is held. |
 | EMERGENCY arrives during MANUAL | The emergency wins. The override is **suspended, not cancelled**: once the emergency clears, MANUAL resumes if it hasn't expired. Its expiry clock keeps running during the emergency. |
 | Second emergency while one is active | Queued FIFO by arrival time and served after the first clears. |
+| Emergency never reports `VEHICLE_CLEARED` | After `emergencyMaxMs` (default 120 s) of pre-emption the vehicle is assumed gone: it is removed from its queue, `EMERGENCY_TIMEOUT` is logged, and the junction moves on as if it had cleared. The limit restarts if a safety hold interrupted the pre-emption. |
 | EMERGENCY while DEGRADED / FAIL_SAFE | Deferred: no green can be guaranteed safe. It is served first once the controller recovers. |
 | Manual request during EMERGENCY | Rejected `409 EMERGENCY_ACTIVE`. |
 | Manual request while DEGRADED / FAIL_SAFE | Rejected `409 CONTROLLER_UNHEALTHY`. |

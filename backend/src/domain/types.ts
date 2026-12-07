@@ -43,6 +43,8 @@ export interface TimingConfig {
   manualMaxMs: number;
   /** A vehicle waiting longer than this makes its phase "starving". */
   starvationMs: number;
+  /** Emergency pre-emption ends by itself if the vehicle's "cleared" message never arrives. */
+  emergencyMaxMs: number;
 }
 
 export interface ScoringWeights {

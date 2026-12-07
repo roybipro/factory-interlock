@@ -98,7 +98,7 @@ export default function Console() {
             Your name
             <input
               value={operatorId}
-              onChange={(e) => setOperatorId(e.target.value.replace(/[^A-Za-z0-9_.:-]/g, ''))}
+              onChange={(e) => setOperatorId(e.target.value.replace(/[^A-Za-z0-9_.:-]/g, '').replace(/^[^A-Za-z0-9]+/, ''))}
               aria-label="Your operator name"
               maxLength={64}
               placeholder="operator-1"

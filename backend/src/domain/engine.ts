@@ -40,6 +40,7 @@ export const DEFAULT_TIMING: TimingConfig = {
   manualDefaultMs: 120_000,
   manualMaxMs: 600_000,
   starvationMs: 60_000,
+  emergencyMaxMs: 120_000,
 };
 
 export const DEFAULT_WEIGHTS: ScoringWeights = {
@@ -197,6 +198,18 @@ function advance(ctx: Ctx): void {
     ctx.audit('MANUAL_EXPIRED', { phase: s.manual.phase, details: { operatorId: s.manual.operatorId } });
     s.manual = null;
     if (s.mode === 'MANUAL') setMode(ctx, 'AUTOMATIC', 'MANUAL_EXPIRED');
+  }
+
+  // 2b. Emergency pre-emption that never got its "cleared" message: assume the vehicle passed.
+  // Junctions saved before this setting existed fall back to the default.
+  const emergencyMaxMs = s.config.timing.emergencyMaxMs ?? DEFAULT_TIMING.emergencyMaxMs;
+  if (s.mode === 'EMERGENCY' && s.emergency && now - s.emergency.since >= emergencyMaxMs) {
+    const e = s.emergency;
+    const queue = s.queues[e.direction];
+    const i = queue ? queue.findIndex((v) => v.vehicleId === e.vehicleId) : -1;
+    if (queue && i >= 0) queue.splice(i, 1);
+    ctx.audit('EMERGENCY_TIMEOUT', { direction: e.direction, phase: e.phase, details: { vehicleId: e.vehicleId, afterMs: now - e.since } });
+    onEmergencyCleared(ctx);
   }
 
   // 3. Leave DEGRADED once the controller has been healthy and consistent for recoveryHoldMs.
@@ -388,6 +401,8 @@ function restoreOperationalMode(ctx: Ctx): void {
     if (e) s.emergency = { vehicleId: e.vehicle.vehicleId, direction: e.direction, phase: phaseOf(e.direction), since: ctx.now };
   }
   if (s.emergency) {
+    // The ambulance could not move while the lights were held red: its time limit starts again now.
+    s.emergency.since = ctx.now;
     setMode(ctx, 'EMERGENCY', 'RECOVERED_WITH_EMERGENCY_WAITING');
     s.targetPhase = s.emergency.phase;
   } else if (s.manual) setMode(ctx, 'MANUAL', 'RECOVERED_MANUAL_STILL_ACTIVE');

@@ -359,6 +359,54 @@ describe('crash recovery', () => {
   });
 });
 
+describe('emergency time limit', () => {
+  // Regression: an ambulance whose "cleared" message was lost held the junction in EMERGENCY forever.
+  it('ends pre-emption after emergencyMaxMs and drops the vehicle from its queue', () => {
+    const sim = new Sim();
+    sim.arrive('amb', 'EMERGENCY', 'NORTH');
+    sim.advance(119_000);
+    expect(sim.state.mode).toBe('EMERGENCY');
+    sim.advance(1_250);
+    expect(sim.state.mode).toBe('AUTOMATIC');
+    expect(sim.state.emergency).toBeNull();
+    expect(sim.count('NORTH')).toBe(0);
+    // The late "cleared" message is now a harmless no-op.
+    expect(sim.clear('amb', 'EMERGENCY', 'NORTH').outcome.code).toBe('IGNORED_NOT_QUEUED');
+  });
+
+  it('serves the next waiting ambulance after a timeout', () => {
+    const sim = new Sim();
+    sim.arrive('a1', 'EMERGENCY', 'NORTH');
+    sim.advance(1_000);
+    sim.arrive('a2', 'EMERGENCY', 'EAST');
+    sim.advance(120_000);
+    expect(sim.state.mode).toBe('EMERGENCY');
+    expect(sim.state.emergency?.vehicleId).toBe('a2');
+  });
+
+  it('restarts the limit after a safety hold interrupted the pre-emption', () => {
+    const sim = new Sim();
+    sim.arrive('amb', 'EMERGENCY', 'NORTH');
+    sim.advance(100_000);
+    sim.send({ kind: 'CONTROLLER', report: { status: 'OFFLINE' } });
+    sim.advance(5_000);
+    sim.send({ kind: 'CONTROLLER', report: { status: 'ONLINE' } });
+    sim.advance(5_000);
+    expect(sim.state.mode).toBe('EMERGENCY');
+    sim.advance(60_000); // 170 s since arrival, but only ~60 s since the hold ended
+    expect(sim.state.mode).toBe('EMERGENCY');
+    expect(sim.count('NORTH')).toBe(1);
+  });
+
+  it('applies the default limit to junctions saved before the setting existed', () => {
+    const sim = new Sim();
+    delete (sim.state.config.timing as Partial<typeof sim.state.config.timing>).emergencyMaxMs;
+    sim.arrive('amb', 'EMERGENCY', 'NORTH');
+    sim.advance(121_000);
+    expect(sim.state.mode).toBe('AUTOMATIC');
+  });
+});
+
 describe('out-of-order memory', () => {
   it('forgets departed vehicles after a while but keeps queued ones', () => {
     const sim = new Sim();

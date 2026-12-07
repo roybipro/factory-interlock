@@ -12,7 +12,8 @@ interface Props {
   notify: Notify;
 }
 
-const ID_PATTERN = /^[A-Za-z0-9_.:-]+$/;
+/** Same rule as the API: must start with a letter or digit (ids like ".." break URLs). */
+const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 
 const DOT_CLASS: Record<Tone, string> = {
   good: styles.dotGood,
@@ -22,10 +23,11 @@ const DOT_CLASS: Record<Tone, string> = {
   neutral: styles.dotNeutral,
 };
 
-const slugify = (name: string) =>
+export const slugify = (name: string) =>
   name
     .toLowerCase()
     .normalize('NFKD')
+    .replace(/\p{M}/gu, '') // drop accents left over by NFKD, so "Naïve" -> "naive"
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
@@ -145,11 +147,11 @@ export function JunctionBar({ junctions, selected, onSelect, onCreated, notify }
                 }}
                 placeholder="loading-bay-gate"
                 required
-                pattern="[A-Za-z0-9_.:\-]+"
+                pattern="[A-Za-z0-9][A-Za-z0-9_.:\-]*"
                 aria-invalid={!idValid}
               />
               <span className={`small ${idValid ? 'muted' : styles.invalid}`}>
-                {idValid ? 'Used in links and by the sensors. Letters, numbers and - _ . : only.' : 'Only letters, numbers and - _ . : are allowed'}
+                {idValid ? 'Used in links and by the sensors. Letters, numbers and - _ . : only.' : 'Start with a letter or number; then only letters, numbers and - _ . :'}
               </span>
             </label>
           </div>

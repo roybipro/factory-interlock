@@ -2,7 +2,13 @@ import { z } from 'zod';
 import { DEFAULT_TIMING } from '../domain/engine.js';
 import { DIRECTIONS, MODES, PHASES, VEHICLE_TYPES } from '../domain/types.js';
 
-const id = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/, 'only letters, digits and _ . : -');
+// Must start with a letter or digit: ids made only of dots ("." / "..") would be rewritten by URL parsing.
+const id = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/, 'start with a letter or digit; then only letters, digits and _ . : -');
 
 export const telemetryEventSchema = z
   .object({
@@ -45,6 +51,7 @@ export const createJunctionSchema = z
         maxGreenMs: z.number().int().min(5_000).max(300_000),
         ackTimeoutMs: z.number().int().min(500).max(30_000),
         starvationMs: z.number().int().min(5_000).max(600_000),
+        emergencyMaxMs: z.number().int().min(10_000).max(1_800_000),
       })
       .partial()
       .strict()

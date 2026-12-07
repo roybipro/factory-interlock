@@ -55,7 +55,9 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
   const approaches = view.config.approaches;
   const [direction, setDirection] = useState<Direction>(approaches[0]!);
   const [duration, setDuration] = useState(60);
-  const [delay, setDelay] = useState(1500);
+  const [delayText, setDelayText] = useState('1500');
+  const delay = Number(delayText);
+  const delayValid = delayText.trim() !== '' && Number.isInteger(delay) && delay >= 0 && delay <= 60_000;
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [stress, setStress] = useState<StressRow[] | null>(null);
   const jid = view.junctionId;
@@ -114,7 +116,8 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
     const a = approaches;
     const ns = a.find((d) => d === 'NORTH' || d === 'SOUTH') ?? a[0]!;
     const ew = a.find((d) => d === 'EAST' || d === 'WEST') ?? a[a.length - 1]!;
-    const dupId = newId('evt');
+    // The duplicate must be the exact same message, so whichever copy lands first, the other is the DUPLICATE.
+    const forklift = { event_id: newId('evt'), junction_id: jid, event_type: 'VEHICLE_ARRIVED' as const, vehicle_id: newId('veh'), vehicle_type: 'FORKLIFT' as const, direction: ns, sequence_no: 1 };
     const late = newId('veh');
     // The manual request should conflict with the ambulance, and must name a phase this junction has.
     const ambulancePhase: PhaseId = ns === 'NORTH' || ns === 'SOUTH' ? 'NS' : 'EW';
@@ -125,8 +128,8 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
       [`🚚 Truck arrives on ${E}`, 'APPLIED', () => arrive('TRUCK', ew)],
       [`🚑 Ambulance arrives on ${N}`, 'APPLIED → mode EMERGENCY', () => arrive('EMERGENCY', ns)],
       [`👷 Someone asks to hold ${PHASE_LABEL[rival]} green`, 'APPLIED or EMERGENCY_ACTIVE (order-dependent)', () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: STRESS_OPERATOR, phase: rival, duration_s: 60 })],
-      [`🚜 Forklift on ${N} (message sent once)`, 'one APPLIED…', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: newId('veh'), vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
-      ['🚜 Same forklift message sent again', '…one DUPLICATE', () => api.telemetry({ event_id: dupId, junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: 'dup-ignored', vehicle_type: 'FORKLIFT', direction: ns, sequence_no: 1 })],
+      [`🚜 Forklift on ${N} (message sent once)`, 'one APPLIED…', () => api.telemetry(forklift)],
+      ['🚜 Same forklift message sent again', '…one DUPLICATE', () => api.telemetry(forklift)],
       ['🚚 "Truck left" arrives before "truck arrived"', 'IGNORED_NOT_QUEUED', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 2 })],
       ['🚚 Late "truck arrived" message', 'IGNORED_STALE_SEQUENCE (or applied if it won the race)', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 1 })],
     ];
@@ -296,12 +299,13 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
             <div className={styles.delayRow}>
               <label className="field">
                 Delay (ms)
-                <input type="number" min={0} max={60000} step={250} value={delay} onChange={(e) => setDelay(Number(e.target.value))} className={styles.delayInput} />
+                <input type="number" min={0} max={60000} step={250} value={delayText} onChange={(e) => setDelayText(e.target.value)} className={styles.delayInput} aria-invalid={!delayValid} />
               </label>
-              <Btn busySet={busy} k="dack" onClick={() => run('dack', `Confirm after ${delay} ms`, () => api.controller({ junction_id: jid, status: 'ACK', delay_ms: delay }))} disabled={!pending}>
+              <Btn busySet={busy} k="dack" onClick={() => run('dack', `Confirm after ${delay} ms`, () => api.controller({ junction_id: jid, status: 'ACK', delay_ms: delay }))} disabled={!pending || !delayValid} title={delayValid ? undefined : 'Enter whole milliseconds from 0 to 60000'}>
                 Confirm after delay
               </Btn>
             </div>
+            {!delayValid && <p className="muted small">Delay must be a whole number from 0 to 60000 ms</p>}
             {!pending && <p className="muted small">Nothing waiting for confirmation</p>}
 
             <div className={styles.actions}>
