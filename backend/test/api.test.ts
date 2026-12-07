@@ -155,6 +155,20 @@ describe('commands and history', () => {
   });
 });
 
+describe('controller simulation', () => {
+  // Regression (235a5e8): a delayed OFFLINE used to flip the simulated PLC immediately,
+  // so the PLC and the engine disagreed until the report arrived.
+  it('a delayed OFFLINE flips the PLC and the engine together, when it is delivered', async () => {
+    const r = await request(app).post('/api/controller/ack').send({ junction_id: 'junction-a', status: 'OFFLINE', delay_ms: 150 });
+    expect(r.status).toBe(202);
+    expect(svc.controller.getSettings('junction-a').online).toBe(true);
+    expect(svc.get('junction-a').view().mode).not.toBe('FAIL_SAFE');
+    await new Promise((ok) => setTimeout(ok, 400));
+    expect(svc.controller.getSettings('junction-a').online).toBe(false);
+    expect(svc.get('junction-a').view().mode).toBe('FAIL_SAFE');
+  });
+});
+
 describe('persistence', () => {
   it('audit log is append-only at the database level', () => {
     expect(() => svc.repo.db.exec('UPDATE audit_log SET type = \'X\'')).toThrow(/append-only/);
