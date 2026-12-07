@@ -1,6 +1,6 @@
 import type { Direction, JunctionView } from '@/lib/api';
 import { DIRECTIONS } from '@/lib/api';
-import { DIRECTION_LABEL, PHASE_LABEL, headline, nextChangeMs, reasonText, seconds } from '@/lib/labels';
+import { DIRECTION_LABEL, MODE_INFO, PHASE_LABEL, headline, nextChangeMs, reasonText, seconds } from '@/lib/labels';
 import styles from './StatusPanel.module.css';
 
 const TONE_CLASS = {
@@ -45,6 +45,60 @@ export function StatusHero({ view }: { view: JunctionView }) {
         </div>
       )}
     </section>
+  );
+}
+
+const LAMP_CLASS: Record<string, string> = { GREEN: styles.lampGreen, YELLOW: styles.lampYellow, RED: styles.lampRed };
+
+/**
+ * Always-visible summary under the picture: the active mode, the controller's health, and for every
+ * road the light the system asked for (desired) next to the light the controller confirmed (actual).
+ */
+export function SignalStrip({ view }: { view: JunctionView }) {
+  const approaches = DIRECTIONS.filter((d) => view.config.approaches.includes(d));
+  const online = view.controller.status === 'ONLINE';
+  const m = MODE_INFO[view.mode];
+  const lamp = (sig: string | undefined) => <i className={`${styles.lampDot} ${sig ? (LAMP_CLASS[sig] ?? styles.lampUnknown) : styles.lampUnknown}`} title={sig ?? 'none'} />;
+  return (
+    <div className={styles.strip}>
+      <div className={styles.stripChips}>
+        <span className={`chip chip-${m.tone === 'neutral' ? 'info' : m.tone}`} title="Active mode">
+          Mode: <span className="mono">{view.mode}</span>
+        </span>
+        <span className={`chip ${online ? 'chip-good' : 'chip-danger'}`} title="Light controller (PLC) link">
+          <span className="dot" /> Controller: <span className="mono">{view.controller.status}</span>
+        </span>
+        {view.controller.pendingCommand && <span className="chip chip-warn">⏳ Waiting for confirmation</span>}
+      </div>
+      <table className={styles.stripTable}>
+        <thead>
+          <tr>
+            <th>Road</th>
+            <th title="desired_signals">Requested</th>
+            <th title="actual_signals">Confirmed</th>
+            <th>Waiting</th>
+          </tr>
+        </thead>
+        <tbody>
+          {approaches.map((d) => {
+            const desired = view.desiredSignals[d];
+            const actual = view.actualSignals[d];
+            return (
+              <tr key={d} className={desired !== actual ? styles.mismatch : undefined}>
+                <td>{DIRECTION_LABEL[d]}</td>
+                <td>
+                  {lamp(desired)} <span className="mono small">{desired ?? '—'}</span>
+                </td>
+                <td>
+                  {lamp(actual)} <span className="mono small">{actual ?? '—'}</span>
+                </td>
+                <td className="mono">{view.queues[d]?.count ?? 0}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

@@ -37,7 +37,7 @@ export function HowToUse({ onClose }: { onClose: () => void }) {
         ))}
       </ol>
       <p className={styles.foot}>
-        Want more? Turn on <strong>Advanced</strong> (top right) for the activity log, engineer details, fault simulator and stress test.
+        Further down: <strong>Safety tests</strong> (one-click stress test, controller faults) and the <strong>Activity</strong> log. <strong>Advanced</strong> (top right) adds engineer details.
       </p>
     </section>
   );

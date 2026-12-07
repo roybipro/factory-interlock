@@ -117,3 +117,16 @@
   .facts { grid-template-columns: 1fr; }
   .facts dt { border-bottom: none; padding-bottom: 0; }
 }
+
+/* Always-visible mode / controller / requested-vs-confirmed strip */
+.strip { margin-top: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.stripChips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.stripTable { width: 100%; font-size: 0.85rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.stripTable th { background: var(--surface-2); text-align: left; }
+.stripTable th, .stripTable td { padding: 0.35rem 0.6rem; }
+.stripTable tr:last-child td { border-bottom: none; }
+.lampDot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 0.15rem; }
+.lampGreen { background: var(--good); }
+.lampYellow { background: var(--warn); }
+.lampRed { background: var(--danger); }
+.lampUnknown { background: var(--border-strong, #94a3b8); }

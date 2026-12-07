@@ -163,7 +163,6 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
     const ew = a.find((d) => d === 'EAST' || d === 'WEST') ?? a[a.length - 1]!;
     // The duplicate must be the exact same message, so whichever copy lands first, the other is the DUPLICATE.
     const forklift = { event_id: newId('evt'), junction_id: jid, event_type: 'VEHICLE_ARRIVED' as const, vehicle_id: newId('veh'), vehicle_type: 'FORKLIFT' as const, direction: ns, sequence_no: 1 };
-    const late = newId('veh');
     // The manual request should conflict with the ambulance, and must name a phase this junction has.
     const ambulancePhase: PhaseId = ns === 'NORTH' || ns === 'SOUTH' ? 'NS' : 'EW';
     const rival = phases.find((p) => p !== ambulancePhase) ?? phases[0]!;
@@ -175,8 +174,6 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
       [`👷 Someone asks to hold ${PHASE_LABEL[rival]} green`, 'APPLIED or EMERGENCY_ACTIVE (order-dependent)', () => api.command(jid, { type: 'MANUAL_GREEN_REQUEST', operator_id: STRESS_OPERATOR, phase: rival, duration_s: 60 })],
       [`🚜 Forklift on ${N} (message sent once)`, 'one APPLIED…', () => api.telemetry(forklift)],
       ['🚜 Same forklift message sent again', '…one DUPLICATE', () => api.telemetry(forklift)],
-      ['🚚 "Truck left" arrives before "truck arrived"', 'IGNORED_NOT_QUEUED', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_CLEARED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 2 })],
-      ['🚚 Late "truck arrived" message', 'IGNORED_STALE_SEQUENCE (or applied if it won the race)', () => api.telemetry({ junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: late, vehicle_type: 'TRUCK', direction: ew, sequence_no: 1 })],
     ];
     addBusy('stress');
     setStress(shots.map(([label, expect]) => ({ label, expect, ok: null, text: 'Sending…', code: '', ms: 0 })));
@@ -188,7 +185,10 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
         if (res.status !== 'fulfilled') return { label, expect, ok: false, text: 'Could not reach the server', code: 'NETWORK ERROR', ms: 0 };
         const { r, ms } = res.value;
         const f = friendly(r);
-        return { label, expect, ok: r.status < 300 && f.ok, text: f.text, code: `${r.status} ${describe(r)}`, ms: Math.round(ms) };
+        // A rejection is still a pass when it is one of the outcomes this row expects (e.g. EMERGENCY_ACTIVE).
+        const code = r.body.outcome?.code ?? r.body.error?.code ?? '';
+        const asExpected = (r.status < 300 && f.ok) || (!!code && expect.includes(code));
+        return { label, expect, ok: asExpected, text: f.text, code: `${r.status} ${describe(r)}`, ms: Math.round(ms) };
       }),
     );
     // If the fake operator's request won the race, hand control back so the real operator isn't locked out.
@@ -313,73 +313,19 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
         </div>
       </section>
 
-      {/* ---------- Testing tools (Advanced only) ---------- */}
-      {advanced && (
-      <details className="disclosure">
-        <summary>
-          🧪 Testing tools <span className="muted">simulate faults and race conditions</span>
-        </summary>
-        <div className="disclosure-body">
-          <div className={styles.sub}>
-            <div className={styles.subHead}>
-              <h3>Light controller (PLC) simulator</h3>
-              <span className={`chip ${online ? 'chip-good' : 'chip-danger'}`}>
-                <span className="dot" /> {online ? 'Online' : 'Offline'}
-              </span>
-            </div>
-            <p className="muted small">The controller is the box that physically switches the lamps. Use these to pretend it misbehaves.</p>
-
-            <label className={styles.toggle}>
-              <input
-                type="checkbox"
-                checked={view.controllerSim.autoAck}
-                disabled={busy.has('cfg')}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  run('cfg', `Confirm changes automatically ${on ? 'on' : 'off'}`, () => api.controllerConfig({ junction_id: jid, auto_ack: on }));
-                }}
-              />
-              Confirm changes automatically
-            </label>
-
-            <div className={styles.actions}>
-              <Btn busySet={busy} k="ack" onClick={() => run('ack', 'Change confirmed', () => api.controller({ junction_id: jid, status: 'ACK' }))} disabled={!pending}>
-                ✔ Confirm change
-              </Btn>
-              <Btn busySet={busy} k="nack" onClick={() => run('nack', 'Change rejected', () => api.controller({ junction_id: jid, status: 'NACK' }))} disabled={!pending}>
-                ✖ Reject change
-              </Btn>
-            </div>
-            <div className={styles.delayRow}>
-              <label className="field">
-                Delay (ms)
-                <input type="number" min={0} max={60000} step={250} value={delayText} onChange={(e) => setDelayText(e.target.value)} className={styles.delayInput} aria-invalid={!delayValid} />
-              </label>
-              <Btn busySet={busy} k="dack" onClick={() => run('dack', `Confirm after ${delay} ms`, () => api.controller({ junction_id: jid, status: 'ACK', delay_ms: delay }))} disabled={!pending || !delayValid} title={delayValid ? undefined : 'Enter whole milliseconds from 0 to 60000'}>
-                Confirm after delay
-              </Btn>
-            </div>
-            {!delayValid && <p className="muted small">Delay must be a whole number from 0 to 60000 ms</p>}
-            {!pending && <p className="muted small">Nothing waiting for confirmation</p>}
-
-            <div className={styles.actions}>
-              {online ? (
-                <Btn busySet={busy} k="off" className="btn-danger" onClick={() => run('off', 'Controller unplugged', () => api.controller({ junction_id: jid, status: 'OFFLINE' }))}>
-                  Unplug controller
-                </Btn>
-              ) : (
-                <Btn busySet={busy} k="on" className="btn-primary" onClick={() => run('on', 'Controller reconnected', () => api.controller({ junction_id: jid, status: 'ONLINE' }))}>
-                  Reconnect controller
-                </Btn>
-              )}
-            </div>
+      {/* ---------- Testing: stress test + controller simulator ---------- */}
+      <section className="card">
+        <div className="card-title">
+          <div>
+            <h2>🧪 Safety tests</h2>
+            <p>Fire a race-condition test or make the light controller misbehave.</p>
           </div>
-
+        </div>
           <div className={styles.sub}>
             <h3>Stress test</h3>
-            <p className="muted small">Sends 7 conflicting requests at the same instant to prove nothing unsafe can happen.</p>
+            <p className="muted small">One click fires 5 conflicting requests at the same instant (truck, ambulance, manual override, a duplicate message) to prove nothing unsafe can happen.</p>
             <Btn busySet={busy} k="stress" className="btn-primary btn-block" onClick={stressTest}>
-              ⚡ Run stress test
+              ⚡ Run concurrent stress test
             </Btn>
             {stress && (
               <div className={styles.tableWrap}>
@@ -414,9 +360,65 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
               </div>
             )}
           </div>
-        </div>
-      </details>
-      )}
+          <div className={styles.sub}>
+            <div className={styles.subHead}>
+              <h3>Light controller (PLC) simulator</h3>
+              <span className={`chip ${online ? 'chip-good' : 'chip-danger'}`}>
+                <span className="dot" /> {online ? 'Online' : 'Offline'}
+              </span>
+            </div>
+            <p className="muted small">The controller is the box that physically switches the lamps. Use these to pretend it misbehaves.</p>
+
+            <label className={styles.toggle}>
+              <input
+                type="checkbox"
+                checked={view.controllerSim.autoAck}
+                disabled={busy.has('cfg')}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  run('cfg', `Confirm changes automatically ${on ? 'on' : 'off'}`, () => api.controllerConfig({ junction_id: jid, auto_ack: on }));
+                }}
+              />
+              Confirm changes automatically
+            </label>
+
+            <div className={styles.actions}>
+              <Btn busySet={busy} k="ack" onClick={() => run('ack', 'Change confirmed', () => api.controller({ junction_id: jid, status: 'ACK' }))} disabled={!pending}>
+                ✔ Confirm change
+              </Btn>
+              <Btn busySet={busy} k="nack" onClick={() => run('nack', 'Change rejected', () => api.controller({ junction_id: jid, status: 'NACK' }))} disabled={!pending}>
+                ✖ Reject change
+              </Btn>
+            </div>
+            {advanced && (
+              <>
+            <div className={styles.delayRow}>
+              <label className="field">
+                Delay (ms)
+                <input type="number" min={0} max={60000} step={250} value={delayText} onChange={(e) => setDelayText(e.target.value)} className={styles.delayInput} aria-invalid={!delayValid} />
+              </label>
+              <Btn busySet={busy} k="dack" onClick={() => run('dack', `Confirm after ${delay} ms`, () => api.controller({ junction_id: jid, status: 'ACK', delay_ms: delay }))} disabled={!pending || !delayValid} title={delayValid ? undefined : 'Enter whole milliseconds from 0 to 60000'}>
+                Confirm after delay
+              </Btn>
+            </div>
+            {!delayValid && <p className="muted small">Delay must be a whole number from 0 to 60000 ms</p>}
+              </>
+            )}
+            {!pending && <p className="muted small">Nothing waiting for confirmation</p>}
+
+            <div className={styles.actions}>
+              {online ? (
+                <Btn busySet={busy} k="off" className="btn-danger" onClick={() => run('off', 'Controller unplugged', () => api.controller({ junction_id: jid, status: 'OFFLINE' }))}>
+                  Unplug controller
+                </Btn>
+              ) : (
+                <Btn busySet={busy} k="on" className="btn-primary" onClick={() => run('on', 'Controller reconnected', () => api.controller({ junction_id: jid, status: 'ONLINE' }))}>
+                  Reconnect controller
+                </Btn>
+              )}
+            </div>
+          </div>
+      </section>
     </div>
   );
 }

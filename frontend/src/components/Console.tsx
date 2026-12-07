@@ -7,7 +7,7 @@ import { HowToUse } from '@/components/HowToUse';
 import { ControlPanel, type Notify } from '@/components/ControlPanel';
 import { Intersection, Legend } from '@/components/Intersection';
 import { JunctionBar } from '@/components/JunctionBar';
-import { StatusHero, TechDetails } from '@/components/StatusPanel';
+import { SignalStrip, StatusHero, TechDetails } from '@/components/StatusPanel';
 import { useJunctionStream } from '@/hooks/useJunctionStream';
 import s from './Console.module.css';
 
@@ -109,7 +109,7 @@ export default function Console() {
               ❓ How to use
             </button>
           )}
-          <label className={s.switch} title="Show the activity log, engineer details and fault-testing tools">
+          <label className={s.switch} title="Show engineer details, your operator name, hold duration and delayed-confirm settings">
             <input type="checkbox" role="switch" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
             <span className={s.track} aria-hidden />
             Advanced
@@ -178,6 +178,7 @@ export default function Console() {
                   </div>
                 </div>
                 <Intersection view={view} />
+                <SignalStrip view={view} />
                 <Legend />
               </section>
               <div className={s.side}>
@@ -186,12 +187,8 @@ export default function Console() {
                 </fieldset>
               </div>
             </main>
-            {advanced && (
-              <>
-                <TechDetails view={view} />
-                <AuditLog junctionId={view.junctionId} version={view.version} />
-              </>
-            )}
+            {advanced && <TechDetails view={view} />}
+            <AuditLog junctionId={view.junctionId} version={view.version} />
           </>
         )}
       </div>

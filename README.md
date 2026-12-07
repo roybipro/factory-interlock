@@ -23,7 +23,7 @@ Requirements: **Node ≥ 22.13** (uses the built-in `node:sqlite`; tested on Nod
 cd backend && npm install && npm start        # API on http://localhost:4000, DB in backend/data/
 cd frontend && npm install && npm run dev     # console on http://localhost:3000 (calls the API at NEXT_PUBLIC_API_URL)
 cd backend && npm test                        # 41 tests: domain, invariant fuzzing, API concurrency, restart
-cd frontend && npm test                       # 13 tests: live-stream reconnect, labels, wording
+cd frontend && npm test                       # 14 tests: live-stream reconnect, labels, wording, drive order
 ```
 
 The console talks to `http://localhost:4000/api` by default; set `NEXT_PUBLIC_API_URL` (see `frontend/.env.example`) to point it elsewhere. The backend sends CORS headers, so the SSE stream connects directly with no proxy buffering.
@@ -161,7 +161,7 @@ Tested in `backend/test/api.test.ts` ("survives a restart").
 9. **Demo timings:** min-green 8 s, max-green 45 s, ACK timeout 3 s, starvation 60 s. They can be overridden per junction at creation. Yellow (5 s) and all-red (2 s) follow the spec.
 10. **Authentication and authorization are out of scope.** `operator_id` is trusted from the request.
 11. **Junction and event IDs** must start with a letter or digit and may then contain only letters, digits and `_ . : -`, because they appear in URLs (an ID like `..` would break the path).
-12. **The stress test sends 7 requests, not 4–5**: truck, ambulance, a conflicting manual override, the same forklift message twice (dedupe), and a "vehicle left" before its "vehicle arrived" (out-of-order). The result table shows the expected and the actual outcome for each one; where the order decides the result, both valid outcomes are listed.
+12. **The stress test fires 5 requests at once**: truck, ambulance, a conflicting manual override, and the same forklift message twice (dedupe). The result table shows the expected and the actual outcome for each one; where the order decides the result, both valid outcomes are listed. Out-of-order `sequence_no` handling is covered by the backend tests.
 13. **Demo hosting:** Render's free tier has no persistent disk, so the live demo's SQLite data resets when the API is redeployed (not on a plain process restart). Persistence across restarts is covered by the automated restart test and works locally.
 
 ## 5. Implementation Status & Next Steps
@@ -173,8 +173,8 @@ Tested in `backend/test/api.test.ts` ("survives a restart").
 - **Persistence & recovery:** SQLite state, an append-only audit log enforced by triggers, crash recovery on boot, and dynamic junction creation with any approach subset.
 - **Controller adapter:** a simulated PLC with auto-ACK and a configurable delay, plus manual ACK, NACK, OFFLINE, ONLINE and delayed ACK.
 - **API:** every endpoint in the brief, an SSE live stream, and a filterable, paginated history. Docs in `docs/API.md` and a Postman collection.
-- **Operator console:** a simple default view with a "How to use" box and an **Advanced** switch that reveals the expert tools (activity log, engineer details, controller simulator, stress test); vehicles drawn as cars that roll in, move up the queue and drive across the junction along their lane; optional auto-drive that lets the front car on each confirmed-green road drive off every 2 s (ambulances first), acting as the road sensors; a live intersection showing desired vs actual signals, queues, mode and controller status; a simulation and override panel; a one-click concurrent stress test with expected vs actual results; a filterable audit log (event type, road, mode); junction switching and creation; loading, busy and disabled states; an offline banner with automatic reconnect; and rejection messages.
-- **Tests:** 41 backend tests (including a 3,000-step invariant fuzz test, concurrency races and a restart test) and 13 frontend tests. Each bug found in review has a regression test that fails without its fix.
+- **Operator console:** a simple default view with a "How to use" box; a status strip under the picture showing the active mode, controller status and, per road, the requested (`desired_signals`) vs confirmed (`actual_signals`) light and queue count; a "Safety tests" card with the one-click concurrent stress test and controller ACK/NACK/OFFLINE/ONLINE buttons; an **Advanced** switch that only adds engineer details, the operator name, the hold duration and delayed ACK; vehicles drawn as cars that roll in, move up the queue and drive across the junction along their lane; optional auto-drive that lets the front car on each confirmed-green road drive off every 2 s (ambulances first), acting as the road sensors; a live intersection showing desired vs actual signals, queues, mode and controller status; a simulation and override panel; a one-click concurrent stress test with expected vs actual results; a filterable audit log (event type, road, mode); junction switching and creation; loading, busy and disabled states; an offline banner with automatic reconnect; and rejection messages.
+- **Tests:** 41 backend tests (including a 3,000-step invariant fuzz test, concurrency races and a restart test) and 14 frontend tests. Each bug found in review has a regression test that fails without its fix.
 - **Deployment:** frontend on Vercel, API on Render.
 
 **Partially implemented**
