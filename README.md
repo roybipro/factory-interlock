@@ -12,7 +12,8 @@ Event-driven interlock backend plus an operator console for shared factory corri
 | Persistence | SQLite (`node:sqlite`, WAL) | `backend/src/infra/db.ts` |
 | Controller adapter | Simulated PLC behind a `ControllerPort` interface | `backend/src/infra/controller-sim.ts` |
 | Transport | REST + Server-Sent Events (Express 5, zod validation) | `backend/src/http/` |
-| Operator console | React 19 + Next.js 16 (App Router, client components) | `frontend/` |
+| Operator console | React 19 + Next.js 16 (App Router, client components), live updates over SSE | `frontend/` |
+| Tests | Vitest (backend: domain, fuzzing, API, restart; frontend: hooks and text) | `backend/test/`, `frontend/test/` |
 
 ## Quick start
 
@@ -21,12 +22,13 @@ Requirements: **Node ≥ 22.13** (uses the built-in `node:sqlite`; tested on Nod
 ```bash
 cd backend && npm install && npm start        # API on http://localhost:4000, DB in backend/data/
 cd frontend && npm install && npm run dev     # console on http://localhost:3000 (calls the API at NEXT_PUBLIC_API_URL)
-cd backend && npm test                        # 29 tests: domain, fuzzing, API concurrency, restart
+cd backend && npm test                        # 41 tests: domain, invariant fuzzing, API concurrency, restart
+cd frontend && npm test                       # 13 tests: live-stream reconnect, labels, wording
 ```
 
 The console talks to `http://localhost:4000/api` by default; set `NEXT_PUBLIC_API_URL` (see `frontend/.env.example`) to point it elsewhere. The backend sends CORS headers, so the SSE stream connects directly with no proxy buffering.
 
-On first boot the backend seeds `junction-a`. Create Junction B and the others from the console ("+ New junction") or with `POST /api/junctions`.
+On first boot the backend seeds `junction-a`. Nothing is hard-coded to Junction A: create Junction B and the others from the console ("+ Add junction") or with `POST /api/junctions`.
 
 API docs: [`docs/API.md`](docs/API.md). Postman collection: [`docs/interlock.postman_collection.json`](docs/interlock.postman_collection.json).
 
@@ -155,33 +157,49 @@ Tested in `backend/test/api.test.ts` ("survives a restart").
 5. **Wait time is measured from server receive time**, not the device `timestamp`, so sensor clock skew can't game the scheduler. The device timestamp is validated and stored in the dedupe ledger.
 6. **Duplicate responses** return the *original* outcome with `duplicate: true` and HTTP 200, so retrying clients see the same result.
 7. **FAIL_SAFE goes straight to all-red** (skipping yellow). This is the only exception to invariant 2: with the controller offline we can't command a yellow, and real controllers fall back to flashing red themselves. It is allowed only in `FAIL_SAFE` and covered by the fuzz test.
-8. **Emergencies have no maximum hold**: the phase stays green until the vehicle clears. A production system would add a supervisor timeout and an alert.
+8. **An emergency that never reports `VEHICLE_CLEARED`** would otherwise hold its green forever. After `emergencyMaxMs` (default 120 s, configurable 10 s–30 min per junction) the vehicle is assumed gone and `EMERGENCY_TIMEOUT` is logged. Trade-off: a very slow emergency vehicle could lose its green early, so a real site would pair this with an alert to a supervisor.
 9. **Demo timings:** min-green 8 s, max-green 45 s, ACK timeout 3 s, starvation 60 s. They can be overridden per junction at creation. Yellow (5 s) and all-red (2 s) follow the spec.
 10. **Authentication and authorization are out of scope.** `operator_id` is trusted from the request.
+11. **Junction and event IDs** must start with a letter or digit and may then contain only letters, digits and `_ . : -`, because they appear in URLs (an ID like `..` would break the path).
+12. **The stress test sends 7 requests, not 4–5**: truck, ambulance, a conflicting manual override, the same forklift message twice (dedupe), and a "vehicle left" before its "vehicle arrived" (out-of-order). The result table shows the expected and the actual outcome for each one; where the order decides the result, both valid outcomes are listed.
+13. **Demo hosting:** Render's free tier has no persistent disk, so the live demo's SQLite data resets when the API is redeployed (not on a plain process restart). Persistence across restarts is covered by the automated restart test and works locally.
 
 ## 5. Implementation Status & Next Steps
 
-**Done**
-- Domain engine with all four invariants, scoring, emergency preemption, the manual override policy, and DEGRADED / FAIL_SAFE handling.
-- Idempotent telemetry ingestion: validation, `event_id` dedupe, out-of-order handling, queues that can't go negative.
-- Per-junction actor concurrency plus an optimistic version check.
-- SQLite persistence, an append-only audit log, crash recovery, and dynamic junction creation (any approach subset).
-- Simulated PLC: auto-ACK with a configurable delay, plus manual ACK, NACK, OFFLINE, ONLINE and delayed ACK.
-- REST API, SSE live stream, filterable and paginated history.
-- Operator console (Next.js App Router; `src/app/` holds the server shell and `src/components/Console.tsx` is the client boundary): live intersection showing desired vs actual signals, queues, mode and controller status; simulation and override panel; one-click concurrent stress test with expected vs actual results; filterable audit log; junction switching and creation; loading, busy and disabled states; offline banner and rejection toasts.
-- 29 automated backend tests.
+**Completed**
+- **Domain engine:** all four invariants, the scoring formula with starvation protection, emergency preemption with a time limit, the manual override policy (locks, expiry, suspension during emergencies), and DEGRADED / FAIL_SAFE handling.
+- **Telemetry:** validation, `event_id` dedupe (also across junctions and restarts), out-of-order `sequence_no` handling, and queues that can't go negative.
+- **Concurrency:** a single-writer actor per junction plus an optimistic version check.
+- **Persistence & recovery:** SQLite state, an append-only audit log enforced by triggers, crash recovery on boot, and dynamic junction creation with any approach subset.
+- **Controller adapter:** a simulated PLC with auto-ACK and a configurable delay, plus manual ACK, NACK, OFFLINE, ONLINE and delayed ACK.
+- **API:** every endpoint in the brief, an SSE live stream, and a filterable, paginated history. Docs in `docs/API.md` and a Postman collection.
+- **Operator console:** a live intersection showing desired vs actual signals, queues, mode and controller status; a simulation and override panel; a one-click concurrent stress test with expected vs actual results; a filterable audit log (event type, road, mode); junction switching and creation; loading, busy and disabled states; an offline banner with automatic reconnect; and rejection messages.
+- **Tests:** 41 backend tests (including a 3,000-step invariant fuzz test, concurrency races and a restart test) and 13 frontend tests. Each bug found in review has a regression test that fails without its fix.
+- **Deployment:** frontend on Vercel, API on Render.
+
+**Partially implemented**
+- **Commit-then-send without an outbox.** It is safe because recovery re-sends the safe command, but a controller command is not itself persisted, so there is no record of commands that were committed but never sent.
+- **Frontend tests** cover the live-stream hook and the text helpers only; there are no component or end-to-end tests yet.
+- **Single-process scaling.** The optimistic version check detects a second writer, but nothing routes a junction to a single owner across several instances.
+- **MQTT** (optional bonus) is not implemented. The `JunctionService` inputs are transport-agnostic, so it would be an adapter.
 
 **Next**
-- MQTT transport for telemetry (the `JunctionService` input methods are transport-agnostic, so this is an adapter).
-- Postgres, with `SELECT … FOR UPDATE` or advisory locks for multi-instance deployments, and a transactional outbox for controller commands.
-- A supervisor timeout for emergencies, and alerting on DEGRADED / FAIL_SAFE.
-- Idempotency keys for operator commands, plus authentication with role-based permissions for overrides.
-- Frontend component tests (React Testing Library) and a Playwright run of the stress test.
-- Pruning or archiving old `telemetry_events` rows and per-vehicle sequence tracking (already capped at 5,000 vehicles per junction).
+- An MQTT adapter for telemetry.
+- Postgres with `SELECT … FOR UPDATE` or advisory locks for multi-instance deployments, and a transactional outbox for controller commands.
+- Alerting when a junction enters DEGRADED / FAIL_SAFE or an emergency times out.
+- Authentication with role-based permissions for overrides, and idempotency keys for operator commands.
+- Component tests (React Testing Library) and a Playwright run of the stress test and the offline flow.
+- Pruning or archiving old `telemetry_events` rows.
 
 ## 6. AI / Tool Usage
 
-- **Claude Code (Anthropic)** was used as a pair-programmer throughout. It scaffolded the backend and frontend, drafted the domain engine, actor, persistence and API code with their tests, built the React / Next.js console, and drafted this README. I directed the design decisions and reviewed and ran the code.
-- **Verification:** the domain tests, the invariant fuzz test, the API concurrency and restart tests, and a manual browser run of the stress test, emergency, offline and recovery flows.
+**Claude Code (Anthropic's coding agent, in the Claude desktop app)** was my main AI tool. I used it as a pair-programmer for the whole project:
 
-*(Edit this section so it accurately describes how you used the tools before submitting.)*
+- **Design and backend:** I worked through the brief with it, chose the architecture (pure domain engine, one actor per junction, SQLite, simulated PLC), and had it draft the engine, actor, persistence, controller simulator and REST/SSE API together with their tests. I reviewed the safety rules, the scoring formula and the override and recovery policies, and changed them where I disagreed.
+- **Frontend with subagents:** the console was first built with Vite + React and then moved to Next.js. For the light-mode redesign, Claude Code ran **subagents in parallel**, each building one part of the UI (intersection view, status panel, control panel, audit log, junction bar), and then combined and checked their work.
+- **Code review:** I ran three review passes with Claude Code's code-review tool over the backend and frontend. They found real bugs, such as a manual-override lock gap, an audit-log paging gap, the live stream not reconnecting after an HTTP error, and an emergency that could hold its green forever. All were fixed.
+- **Regression tests:** for each fixed bug it wrote a test, then temporarily removed the fix to confirm the test fails without it.
+- **Verification and deployment:** it ran the test suites, type checks and builds, used its built-in browser to click through the console (stress test, emergency, offline and recovery flows), and helped deploy the frontend to Vercel and the API to Render.
+- **Docs:** it drafted this README, `docs/API.md` and the Postman collection, which I edited.
+
+**How I checked the AI's work:** every change went through the automated tests (including the invariant fuzz test) and a manual run in the browser, and I read and reviewed the code before committing. All commits are mine.
