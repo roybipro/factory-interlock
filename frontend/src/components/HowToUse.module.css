@@ -1,0 +1,21 @@
+.box { border-left: 4px solid var(--brand); animation: helpIn 0.25s ease-out; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.head h2 { font-size: 1.1rem; }
+.head p { color: var(--muted); font-size: 0.9rem; margin-top: 0.15rem; }
+
+.steps { list-style: none; padding: 0; margin: 0.9rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem; }
+.step {
+  display: flex; gap: 0.6rem; align-items: flex-start;
+  background: var(--surface-2); border-radius: var(--radius-sm); padding: 0.75rem;
+}
+.step strong { display: block; font-size: 0.92rem; }
+.step p { color: var(--text-2); font-size: 0.85rem; margin-top: 0.15rem; line-height: 1.4; }
+.num {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand); color: #fff; font-size: 0.75rem; font-weight: 700;
+}
+.icon { font-size: 1.3rem; line-height: 1; }
+.foot { margin-top: 0.8rem; font-size: 0.85rem; color: var(--muted); }
+
+@keyframes helpIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .box { animation: none; } }

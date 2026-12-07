@@ -1,4 +1,5 @@
-import type { ActualSignal, Direction, JunctionView, Signal } from '@/lib/api';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { ActualSignal, Direction, JunctionView, Signal, VehicleType } from '@/lib/api';
 import { DIRECTION_LABEL, PHASE_LABEL, STAGE_LABEL, VEHICLE, nextChangeMs, seconds } from '@/lib/labels';
 import styles from './Intersection.module.css';
 
@@ -35,6 +36,86 @@ const LAYOUT: Record<Direction, Geometry> = {
 };
 
 const DIRS: Direction[] = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
+
+/** How long a vehicle takes to drive across and off the picture after it leaves the queue. */
+const DRIVE_MS = 1400;
+/** Distance a leaving vehicle travels: through the junction and off the far edge. */
+const DRIVE_DIST = 460;
+
+interface Spot {
+  x: number;
+  y: number;
+  dir: Direction;
+  type: VehicleType;
+}
+interface Leaving extends Spot {
+  key: string;
+}
+
+const px = (n: number) => `${n}px`;
+
+/** Where each shown vehicle sits in the picture, keyed by vehicle id. */
+function spots(view: JunctionView): Map<string, Spot> {
+  const out = new Map<string, Spot>();
+  for (const d of view.config.approaches) {
+    const L = LAYOUT[d];
+    (view.queues[d]?.vehicles ?? []).slice(0, MAX_SHOWN).forEach((v, i) => {
+      out.set(v.vehicleId, { x: L.queue[0] + L.step[0] * i, y: L.queue[1] + L.step[1] * i, dir: d, type: v.type });
+    });
+  }
+  return out;
+}
+
+/**
+ * Vehicles that just left a queue keep being drawn for a moment, driving straight across the
+ * junction, so the operator sees "Let one through" actually happen.
+ */
+function useLeavingVehicles(view: JunctionView): Leaving[] {
+  const prev = useRef<{ junction: string; spots: Map<string, Spot> } | null>(null);
+  const [leaving, setLeaving] = useState<Leaving[]>([]);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    const now = spots(view);
+    const before = prev.current;
+    prev.current = { junction: view.junctionId, spots: now };
+    if (!before || before.junction !== view.junctionId) {
+      setLeaving([]);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const stillQueued = new Set(Object.values(view.queues).flatMap((q) => q?.vehicles.map((v) => v.vehicleId) ?? []));
+    const gone: Leaving[] = [...before.spots].filter(([id]) => !stillQueued.has(id)).map(([id, spot]) => ({ ...spot, key: `${id}-${view.version}` }));
+    if (!gone.length) return;
+    setLeaving((l) => [...l, ...gone]);
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      setLeaving((l) => l.filter((x) => !gone.includes(x)));
+    }, DRIVE_MS + 100);
+    timers.current.add(t);
+  }, [view]);
+
+  useEffect(() => {
+    const all = timers.current;
+    return () => all.forEach(clearTimeout);
+  }, []);
+
+  return leaving;
+}
+
+/** One vehicle disc. Positioned with a CSS transform so moving up the queue glides instead of jumping. */
+function VehicleDot({ type, title }: { type: VehicleType; title?: string }) {
+  const info = VEHICLE[type];
+  return (
+    <g className={type === 'EMERGENCY' ? styles.ambulance : undefined}>
+      {title && <title>{title}</title>}
+      <circle cx={0} cy={0} r={10} className={styles.vehicle} style={{ stroke: info.color }} />
+      <text x={0} y={0.5} className={styles.vehicleIcon}>
+        {info.icon}
+      </text>
+    </g>
+  );
+}
 
 const STAGE_CLASS = { GREEN: styles.stageGo, YELLOW: styles.stageSlow, ALL_RED: styles.stageStop } as const;
 
@@ -99,6 +180,7 @@ export function Intersection({ view }: { view: JunctionView }) {
   const phaseLine = view.activePhase ? PHASE_LABEL[view.activePhase] : view.targetPhase ? `→ ${PHASE_LABEL[view.targetPhase]}` : '';
   const next = nextChangeMs(view);
   const countdown = next !== null ? seconds(next) : null;
+  const leaving = useLeavingVehicles(view);
 
   return (
     <div className={styles.wrap}>
@@ -169,14 +251,13 @@ export function Intersection({ view }: { view: JunctionView }) {
               {shown.map((v, i) => {
                 const x = L.queue[0] + L.step[0] * i;
                 const y = L.queue[1] + L.step[1] * i;
-                const info = VEHICLE[v.type];
+                // New arrivals roll in from further up the road.
+                const enter = { '--ax': px(L.step[0] * 3), '--ay': px(L.step[1] * 3) } as CSSProperties;
                 return (
-                  <g key={v.vehicleId} className={v.type === 'EMERGENCY' ? styles.ambulance : undefined}>
-                    <title>{`${info.label} ${v.vehicleId} · waiting ${seconds(v.waitMs)}`}</title>
-                    <circle cx={x} cy={y} r={10} className={styles.vehicle} style={{ stroke: info.color }} />
-                    <text x={x} y={y + 0.5} className={styles.vehicleIcon}>
-                      {info.icon}
-                    </text>
+                  <g key={v.vehicleId} className={styles.slot} style={{ transform: `translate(${px(x)}, ${px(y)})` }}>
+                    <g className={styles.arrive} style={enter}>
+                      <VehicleDot type={v.type} title={`${VEHICLE[v.type].label} ${v.vehicleId} · waiting ${seconds(v.waitMs)}`} />
+                    </g>
                   </g>
                 );
               })}
@@ -198,6 +279,24 @@ export function Intersection({ view }: { view: JunctionView }) {
               )}
               <TrafficLight dir={d} x={L.light[0]} y={L.light[1]} actual={view.actualSignals[d]} desired={view.desiredSignals[d]} />
               <RoadLabel x={L.label[0]} y={L.label[1]} text={label} />
+            </g>
+          );
+        })}
+
+        {/* vehicles that were just let through, driving across and away */}
+        {leaving.map((v) => {
+          const [sx, sy] = LAYOUT[v.dir].step;
+          const len = Math.hypot(sx, sy) || 1;
+          const drive = {
+            '--sx': px(v.x),
+            '--sy': px(v.y),
+            '--ex': px(v.x - (sx / len) * DRIVE_DIST),
+            '--ey': px(v.y - (sy / len) * DRIVE_DIST),
+            animationDuration: `${DRIVE_MS}ms`,
+          } as CSSProperties;
+          return (
+            <g key={v.key} className={styles.leaving} style={drive} aria-hidden>
+              <VehicleDot type={v.type} />
             </g>
           );
         })}

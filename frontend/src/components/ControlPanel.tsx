@@ -51,7 +51,7 @@ const STRESS_OPERATOR = 'stress-test';
 let lastSeq = 0;
 const nextSeq = () => (lastSeq = Math.max(lastSeq + 1, Date.now()));
 
-export function ControlPanel({ view, operatorId, notify }: { view: JunctionView; operatorId: string; notify: Notify }) {
+export function ControlPanel({ view, operatorId, notify, advanced = true }: { view: JunctionView; operatorId: string; notify: Notify; advanced?: boolean }) {
   const approaches = view.config.approaches;
   const [direction, setDirection] = useState<Direction>(approaches[0]!);
   const [duration, setDuration] = useState(60);
@@ -238,7 +238,8 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
         )}
 
         <div className={styles.section}>
-          <h3>For how long?</h3>
+          {advanced ? <h3>For how long?</h3> : <p className="muted small">Holds for {DURATIONS.find((o) => o.s === duration)?.label ?? `${duration} s`}, then goes back to automatic.</p>}
+          {advanced && (
           <div className={styles.segmented} role="group" aria-label="Duration">
             {DURATIONS.map((o) => (
               <button key={o.s} type="button" className={`btn btn-sm ${o.s === duration ? 'is-selected' : ''}`} aria-pressed={o.s === duration} onClick={() => setDuration(o.s)}>
@@ -246,6 +247,7 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
               </button>
             ))}
           </div>
+          )}
           <div className={styles.actions}>
             {phases.map((p) => (
               <Btn key={p} busySet={busy} k={`manual-${p}`} className="btn-primary" onClick={() => manual(p)} disabled={!!manualBlockedReason} title={manualBlockedReason}>
@@ -260,7 +262,8 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
         </div>
       </section>
 
-      {/* ---------- Testing tools ---------- */}
+      {/* ---------- Testing tools (Advanced only) ---------- */}
+      {advanced && (
       <details className="disclosure">
         <summary>
           🧪 Testing tools <span className="muted">simulate faults and race conditions</span>
@@ -362,6 +365,7 @@ export function ControlPanel({ view, operatorId, notify }: { view: JunctionView;
           </div>
         </div>
       </details>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type JunctionView } from '@/lib/api';
 import { AuditLog } from '@/components/AuditLog';
+import { HowToUse } from '@/components/HowToUse';
 import { ControlPanel, type Notify } from '@/components/ControlPanel';
 import { Intersection, Legend } from '@/components/Intersection';
 import { JunctionBar } from '@/components/JunctionBar';
@@ -26,6 +27,8 @@ export default function Console() {
   const [initialLoad, setInitialLoad] = useState(true);
   const [operatorId, setOperatorId] = useState('operator-1');
   const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [showHelp, setShowHelp] = useState(true);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const { view, link } = useJunctionStream(selected);
 
@@ -55,6 +58,8 @@ export default function Console() {
     const savedOperator = localStorage.getItem('operator');
     if (savedJunction) setSelected((cur) => cur ?? savedJunction);
     if (savedOperator) setOperatorId(savedOperator);
+    setAdvanced(localStorage.getItem('advanced') === '1');
+    setShowHelp(localStorage.getItem('helpHidden') !== '1');
     setPrefsLoaded(true);
   }, []);
 
@@ -70,6 +75,11 @@ export default function Console() {
   useEffect(() => {
     if (prefsLoaded) localStorage.setItem('operator', operatorId);
   }, [operatorId, prefsLoaded]);
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    localStorage.setItem('advanced', advanced ? '1' : '0');
+    localStorage.setItem('helpHidden', showHelp ? '0' : '1');
+  }, [advanced, showHelp, prefsLoaded]);
 
   const offline = backendDown || link === 'offline';
   const linkChip = offline
@@ -94,6 +104,17 @@ export default function Console() {
           <span className={linkChip.cls} title="Connection to the control server">
             <span className="dot" /> {linkChip.text}
           </span>
+          {!showHelp && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowHelp(true)}>
+              ❓ How to use
+            </button>
+          )}
+          <label className={s.switch} title="Show the activity log, engineer details and fault-testing tools">
+            <input type="checkbox" role="switch" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+            <span className={s.track} aria-hidden />
+            Advanced
+          </label>
+          {advanced && (
           <label className={s.operator}>
             Your name
             <input
@@ -104,6 +125,7 @@ export default function Console() {
               placeholder="operator-1"
             />
           </label>
+          )}
         </div>
       </header>
 
@@ -128,6 +150,8 @@ export default function Console() {
             </div>
           </div>
         )}
+
+        {showHelp && <HowToUse onClose={() => setShowHelp(false)} />}
 
         {initialLoad ? (
           <div className={`card ${s.placeholder}`}>
@@ -158,12 +182,16 @@ export default function Console() {
               </section>
               <div className={s.side}>
                 <fieldset disabled={offline}>
-                  <ControlPanel key={view.junctionId} view={view} operatorId={operatorId || 'operator-1'} notify={notify} />
+                  <ControlPanel key={view.junctionId} view={view} operatorId={operatorId || 'operator-1'} notify={notify} advanced={advanced} />
                 </fieldset>
               </div>
             </main>
-            <TechDetails view={view} />
-            <AuditLog junctionId={view.junctionId} version={view.version} />
+            {advanced && (
+              <>
+                <TechDetails view={view} />
+                <AuditLog junctionId={view.junctionId} version={view.version} />
+              </>
+            )}
           </>
         )}
       </div>
