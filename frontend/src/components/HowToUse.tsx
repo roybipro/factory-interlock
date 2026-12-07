@@ -3,7 +3,7 @@ import styles from './HowToUse.module.css';
 const STEPS: { icon: string; title: string; text: string }[] = [
   { icon: '🚚', title: 'Add a vehicle', text: 'Pick a road, then tap Truck, Forklift or Staff car. Watch the light turn green for it.' },
   { icon: '🚑', title: 'Send an ambulance', text: 'It always goes first: the lights clear safely, then its road turns green.' },
-  { icon: '✅', title: 'Let it through', text: 'Tap “Let one through” and watch the vehicle drive across.' },
+  { icon: '🟢', title: 'Watch them go', text: 'On green, cars drive across by themselves — ambulances first. “Let one through” sends one right away.' },
   { icon: '👷', title: 'Take control', text: 'Hold a road green yourself. “Back to automatic” hands control back.' },
 ];
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ActualSignal, Direction, JunctionView, Signal, VehicleType } from '@/lib/api';
-import { DIRECTION_LABEL, PHASE_LABEL, STAGE_LABEL, VEHICLE, nextChangeMs, seconds } from '@/lib/labels';
+import { DIRECTION_LABEL, PHASE_LABEL, STAGE_LABEL, VEHICLE, driveOrder, nextChangeMs, seconds } from '@/lib/labels';
 import styles from './Intersection.module.css';
 
 /*
@@ -12,7 +12,7 @@ import styles from './Intersection.module.css';
 const ROAD_MIN = 150;
 const ROAD_MAX = 250;
 const ROAD_W = ROAD_MAX - ROAD_MIN;
-const VEHICLE_STEP = 22;
+const VEHICLE_STEP = 27;
 const MAX_SHOWN = 5;
 
 interface Geometry {
@@ -37,8 +37,11 @@ const LAYOUT: Record<Direction, Geometry> = {
 
 const DIRS: Direction[] = ['NORTH', 'SOUTH', 'EAST', 'WEST'];
 
+/** Rotation for a car drawn facing +x so its nose points the way that approach travels. */
+const HEADING: Record<Direction, number> = { NORTH: 90, SOUTH: -90, EAST: 180, WEST: 0 };
+
 /** How long a vehicle takes to drive across and off the picture after it leaves the queue. */
-const DRIVE_MS = 1400;
+const DRIVE_MS = 1900;
 /** Distance a leaving vehicle travels: through the junction and off the far edge. */
 const DRIVE_DIST = 460;
 
@@ -59,7 +62,7 @@ function spots(view: JunctionView): Map<string, Spot> {
   const out = new Map<string, Spot>();
   for (const d of view.config.approaches) {
     const L = LAYOUT[d];
-    (view.queues[d]?.vehicles ?? []).slice(0, MAX_SHOWN).forEach((v, i) => {
+    driveOrder(view.queues[d]?.vehicles ?? []).slice(0, MAX_SHOWN).forEach((v, i) => {
       out.set(v.vehicleId, { x: L.queue[0] + L.step[0] * i, y: L.queue[1] + L.step[1] * i, dir: d, type: v.type });
     });
   }
@@ -103,13 +106,22 @@ function useLeavingVehicles(view: JunctionView): Leaving[] {
   return leaving;
 }
 
-/** One vehicle disc. Positioned with a CSS transform so moving up the queue glides instead of jumping. */
-function VehicleDot({ type, title }: { type: VehicleType; title?: string }) {
+/**
+ * One vehicle seen from above: a small car body pointing down its lane, with headlights at the
+ * front and the vehicle's icon kept upright on the roof.
+ */
+function VehicleCar({ type, dir, title }: { type: VehicleType; dir: Direction; title?: string }) {
   const info = VEHICLE[type];
   return (
     <g className={type === 'EMERGENCY' ? styles.ambulance : undefined}>
       {title && <title>{title}</title>}
-      <circle cx={0} cy={0} r={10} className={styles.vehicle} style={{ stroke: info.color }} />
+      <g transform={`rotate(${HEADING[dir]})`}>
+        <rect x={-12} y={-9} width={24} height={18} rx={5} className={styles.carBody} style={{ stroke: info.color }} />
+        <rect x={4} y={-7} width={4} height={14} rx={1.5} className={styles.windscreen} />
+        <circle cx={11} cy={-5.5} r={1.6} className={styles.headlight} />
+        <circle cx={11} cy={5.5} r={1.6} className={styles.headlight} />
+        {type === 'EMERGENCY' && <rect x={-4} y={-8} width={3} height={16} rx={1} className={styles.siren} />}
+      </g>
       <text x={0} y={0.5} className={styles.vehicleIcon}>
         {info.icon}
       </text>
@@ -243,7 +255,7 @@ export function Intersection({ view }: { view: JunctionView }) {
         {view.config.approaches.map((d) => {
           const L = LAYOUT[d];
           const q = view.queues[d] ?? { count: 0, vehicles: [] };
-          const shown = q.vehicles.slice(0, MAX_SHOWN);
+          const shown = driveOrder(q.vehicles).slice(0, MAX_SHOWN);
           const extra = q.count - shown.length;
           const label = q.count > 0 ? `${DIRECTION_LABEL[d]} · ${q.count} waiting` : DIRECTION_LABEL[d];
           return (
@@ -256,7 +268,7 @@ export function Intersection({ view }: { view: JunctionView }) {
                 return (
                   <g key={v.vehicleId} className={styles.slot} style={{ transform: `translate(${px(x)}, ${px(y)})` }}>
                     <g className={styles.arrive} style={enter}>
-                      <VehicleDot type={v.type} title={`${VEHICLE[v.type].label} ${v.vehicleId} · waiting ${seconds(v.waitMs)}`} />
+                      <VehicleCar type={v.type} dir={d} title={`${VEHICLE[v.type].label} ${v.vehicleId} · waiting ${seconds(v.waitMs)}`} />
                     </g>
                   </g>
                 );
@@ -296,7 +308,7 @@ export function Intersection({ view }: { view: JunctionView }) {
           } as CSSProperties;
           return (
             <g key={v.key} className={styles.leaving} style={drive} aria-hidden>
-              <VehicleDot type={v.type} />
+              <VehicleCar type={v.type} dir={v.dir} />
             </g>
           );
         })}

@@ -121,3 +121,11 @@ export function headline(v: JunctionView): { icon: string; tone: Tone; title: st
       return { ...m, title: 'Running automatically', detail: stageLine };
   }
 }
+
+/**
+ * The order vehicles leave a road: ambulances first (they have right of way), everyone else in
+ * arrival order. Used for the picture, the road list, "Let one through" and auto-drive alike.
+ */
+export function driveOrder<T extends { type: VehicleType }>(vehicles: readonly T[]): T[] {
+  return [...vehicles.filter((v) => v.type === 'EMERGENCY'), ...vehicles.filter((v) => v.type !== 'EMERGENCY')];
+}

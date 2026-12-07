@@ -38,3 +38,17 @@ describe('ignored-message wording', () => {
     expect(sentence(row('EMERGENCY_TIMEOUT', { vehicleId: 'amb-1' })).text).toContain('amb-1 never reported leaving');
   });
 });
+
+describe('drive order', () => {
+  it('lets ambulances leave first, everyone else in arrival order', async () => {
+    const { driveOrder } = await import('@/lib/labels');
+    const q = [
+      { vehicleId: 'forklift', type: 'FORKLIFT' as const },
+      { vehicleId: 'amb-1', type: 'EMERGENCY' as const },
+      { vehicleId: 'car', type: 'EMPLOYEE_VEHICLE' as const },
+      { vehicleId: 'amb-2', type: 'EMERGENCY' as const },
+    ];
+    expect(driveOrder(q).map((v) => v.vehicleId)).toEqual(['amb-1', 'amb-2', 'forklift', 'car']);
+    expect(q[0]!.vehicleId).toBe('forklift'); // input untouched
+  });
+});

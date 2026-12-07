@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, describe, newId, NetworkError, type ApiResult, type Direction, type JunctionView, type PhaseId, type VehicleType } from '@/lib/api';
-import { DIRECTION_LABEL, PHASE_LABEL, VEHICLE, friendly, seconds } from '@/lib/labels';
+import { DIRECTION_LABEL, PHASE_LABEL, VEHICLE, driveOrder, friendly, seconds } from '@/lib/labels';
 import styles from './ControlPanel.module.css';
 
 export type Notify = (kind: 'ok' | 'warn' | 'error', text: string) => void;
@@ -51,6 +51,49 @@ const STRESS_OPERATOR = 'stress-test';
 let lastSeq = 0;
 const nextSeq = () => (lastSeq = Math.max(lastSeq + 1, Date.now()));
 
+/** How often a vehicle drives off a road whose light is green (auto-drive). */
+const AUTO_DRIVE_MS = 2_000;
+
+/**
+ * Auto-drive: plays the part of the road sensors. Every couple of seconds the front vehicle on each
+ * road the controller has *confirmed* green drives off (a normal VEHICLE_CLEARED event), so cars
+ * flow on green and wait on red without anyone clicking. Paused in background tabs.
+ */
+function useAutoDrive(view: JunctionView, enabled: boolean) {
+  const latest = useRef(view);
+  useEffect(() => {
+    latest.current = view;
+  }, [view]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let inflight = false;
+    const timer = setInterval(async () => {
+      const v = latest.current;
+      if (inflight || document.hidden) return;
+      const leaving = v.config.approaches.flatMap((d) => {
+        if (v.actualSignals[d] !== 'GREEN' || v.desiredSignals[d] !== 'GREEN') return [];
+        const head = driveOrder(v.queues[d]?.vehicles ?? [])[0];
+        return head ? [{ d, head }] : [];
+      });
+      if (!leaving.length) return;
+      inflight = true;
+      try {
+        await Promise.all(
+          leaving.map(({ d, head }) =>
+            api.telemetry({ junction_id: v.junctionId, event_type: 'VEHICLE_CLEARED', vehicle_id: head.vehicleId, vehicle_type: head.type, direction: d, sequence_no: nextSeq() }),
+          ),
+        );
+      } catch {
+        // Offline: the banner already says so; try again on the next beat.
+      } finally {
+        inflight = false;
+      }
+    }, AUTO_DRIVE_MS);
+    return () => clearInterval(timer);
+  }, [enabled]);
+}
+
 export function ControlPanel({ view, operatorId, notify, advanced = true }: { view: JunctionView; operatorId: string; notify: Notify; advanced?: boolean }) {
   const approaches = view.config.approaches;
   const [direction, setDirection] = useState<Direction>(approaches[0]!);
@@ -60,6 +103,8 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
   const delayValid = delayText.trim() !== '' && Number.isInteger(delay) && delay >= 0 && delay <= 60_000;
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [stress, setStress] = useState<StressRow[] | null>(null);
+  const [autoDrive, setAutoDrive] = useState(true);
+  useAutoDrive(view, autoDrive);
   const jid = view.junctionId;
   const dir = approaches.includes(direction) ? direction : approaches[0]!;
 
@@ -90,7 +135,7 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
     api.telemetry({ junction_id: jid, event_type: 'VEHICLE_ARRIVED', vehicle_id: newId(type === 'EMERGENCY' ? 'amb' : 'veh'), vehicle_type: type, direction: d, sequence_no: 1 });
 
   const clearNext = (d: Direction) => {
-    const head = view.queues[d]?.vehicles[0];
+    const head = driveOrder(view.queues[d]?.vehicles ?? [])[0];
     if (!head) {
       notify('warn', `Nobody is waiting on ${DIRECTION_LABEL[d]}`);
       return;
@@ -166,11 +211,17 @@ export function ControlPanel({ view, operatorId, notify, advanced = true }: { vi
           </div>
         </div>
 
+        <label className={styles.toggle}>
+          <input type="checkbox" checked={autoDrive} onChange={(e) => setAutoDrive(e.target.checked)} />
+          Cars drive through on green by themselves
+        </label>
+        <p className="muted small">{autoDrive ? 'Ambulances go first. Use “Let one through” to send one right away.' : 'Cars only move when you tap “Let one through”.'}</p>
+
         <ul className={styles.roads}>
           {approaches.map((d) => {
             const q = view.queues[d];
             const count = q?.count ?? 0;
-            const vehicles = q?.vehicles ?? [];
+            const vehicles = driveOrder(q?.vehicles ?? []);
             const extra = count - Math.min(vehicles.length, MAX_ICONS);
             return (
               <li key={d} className={styles.road}>
